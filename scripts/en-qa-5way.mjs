@@ -1,9 +1,9 @@
 /**
  * en-qa-5way.mjs — 250권 영어 본문 전수 교차검증 (문법·비문·원어민 현용성).
- * 3 독립계열 1차 검수: 로컬 Qwen(무료) + codex Spark GPT(별도quota) + Gemini(agy).
+ * 독립계열 1차 검수: codex Spark GPT(별도quota) + Gemini(agy). (로컬 Qwen 2026-12-09 퇴역)
  * Tier-3 Opus(나)가 이 리포트를 종합·오탐필터 + 의심분 웹 용례검증(5번째 신호) 후 확정.
  *
- *   node scripts/en-qa-5way.mjs [--chunk 160] [--conc 2] [--families local,spark,gemini]
+ *   node scripts/en-qa-5way.mjs [--chunk 160] [--conc 2] [--families spark,gemini]
  *
  * 출력: .tqa-tmp/en-qa-report.json (idMap + 계열별 플래그 병합) + 콘솔 요약.
  */
@@ -22,7 +22,8 @@ const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(`--${n}`); if (i === -1) return d; const v = argv[i + 1]; return v && !v.startsWith("--") ? v : true; };
 const CHUNK_SENT = Number(flag("chunk", 160));
 const CONC = Number(flag("conc", 2));
-const FAMILIES = String(flag("families", "local,spark,gemini")).split(",").map((s) => s.trim()).filter(Boolean);
+// 로컬 Qwen 레인 퇴역(2026-12-09 · 모델 삭제) — 기본에서 뺐다. --families local 을 줘도 건너뛴다.
+const FAMILIES = String(flag("families", "spark,gemini")).split(",").map((s) => s.trim()).filter((s) => s && s !== "local");
 
 const INSTR =
   "You are a native English teacher reviewing sentences from SIMPLE children's English picture books (ages 6-11). " +

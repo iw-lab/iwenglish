@@ -17,6 +17,7 @@ import { gbIcon } from './gb-icons.js';
 // 🔴 분수는 위아래로 쌓아 그린다 — 문항은 허브 «서버»가 만들어 보내서 게임 쪽 분수 게이트가 못 봤다(2026-10-12 티샷 사용자 제보 «2/3 + 2/4»).
 //    gb-frac.js = kit/frac/frac.js 사본(install.sh 가 복사 — 정본은 하나)
 import { fracHTML } from './gb-frac.js';
+import { rotHTML, shapeSVG, markMask } from './gb-rot.js';   // 도형 돌리기 그림(1.39)
 import { playSemSteps } from './gb-sem.js';
 // 🏅 개인 티어·칭호(1.30 · 2026-11-15 사용자 «전체 게임 개인별 칭호·티어 · 학교에서 한 티어가 집에서도») — 판 시작·끝을 여기서 부르니 게임 코드는 그대로다
 import { tierStart, tierEnd, tierPillHTML, bindTierPill, tierHomeSeen } from './gb-tier.js';
@@ -35,7 +36,10 @@ const playWordEun = () => { const c = String(opt.playWord || '').codePointAt(Str
 // FREE_PLAY 게임 — 게임이 선언(configureSchool({ freePlay: true }))하거나 허브가 알려 주면(/me free) 이용권 화면·표시를 안 쓴다.
 //   선언이 먼저다: 허브가 안 닿는 순간에도 «문제 풀고 이용권» 단추가 떠 있으면 안 된다.
 const free = () => !!(opt.freePlay || hubState.free);
+const freeQz = () => free();   // 문제 창 함수 안에는 같은 이름의 지역 변수가 있다
 const isSem = () => opt.quizStyle === 'sem';
+const ROT_HINT = { q: 3, pass: 2 };   // 허브 rot.js ROT_PACK 과 같게(시험 quiz-rot.test.mjs) — 보기 4개라 3문제 중 2개
+const subjList = () => [...(opt.quizSubject === 'rot' ? [['rot', '도형 돌리기']] : []), ...(opt.quizSubject === 'sci' ? [['sci', '과학']] : []), ['math', '수학'], ['eng', '영어'], ['music', '음악']];
 const SEM_HINT = { q: 3, pass: 2 };   // 허브 sempack.js SEM_Q·SEM_PASS 와 같게(시험 sem-pack.test.mjs)
 
 /* ── 공용 층 ─────────────────────────────────────────────── */
@@ -263,7 +267,7 @@ async function findSchool(live = false) {
 }
 
 /* ── 문제 풀고 이용권 받기 ───────────────────────────────── */
-const quizPref = () => { if (isSem()) { let g = 3; try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; if (j.g >= 1 && j.g <= 6) g = j.g; } catch { /* */ } return { s: 'sem', g }; } try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; return { s: ['eng', 'music', 'math', ...(opt.quizSubject === 'sci' ? ['sci'] : [])].includes(j.s) ? j.s : (opt.quizSubject || 'math'), g: j.g >= 1 && j.g <= 6 ? j.g : 3 }; } catch { return { s: opt.quizSubject || 'math', g: 3 }; } };
+const quizPref = () => { if (isSem()) { let g = 3; try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; if (j.g >= 1 && j.g <= 6) g = j.g; } catch { /* */ } return { s: 'sem', g }; } try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; return { s: subjList().some(([v]) => v === j.s) ? j.s : (opt.quizSubject || 'math'), g: j.g >= 1 && j.g <= 6 ? j.g : 3 }; } catch { return { s: opt.quizSubject || 'math', g: 3 }; } };
 /** 셈 이용권: 학년을 한 번 골랐으면 다시 묻지 않고 문제를 잇는다(2026-11-05 사용자 «자꾸 학년 고르는 화면이 나옴») */
 const semPicked = () => { if (!isSem()) return false; try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; return j.g >= 1 && j.g <= 6; } catch { return false; } };
 const saveQuizPref = (p) => { try { localStorage.setItem(hubKey('quiz'), JSON.stringify(p)); } catch { /* */ } };
@@ -290,17 +294,18 @@ function renderQuiz() {
   const body = qz.review ? `<div class="gb-review">${qz.review}</div>`
     : semOn ? (q ? `<div class="gb-qprog" data-sem-prog></div><div class="gb-sem-play"><div><p class="gb-sem-q" data-sem-q></p><ol class="gb-sem-list" data-sem-list></ol></div><div class="gb-sem-pad" data-sem-pad></div></div>` : '')
     : q ? `<div class="gb-qprog">${qz.pack.qs.map((_, k) => `<i class="${k < qz.i ? 'done' : k === qz.i ? 'now' : ''}"></i>`).join('')}</div>
-           <p class="gb-qtext">${fracHTML(q.text)}</p>
-           <div class="gb-choices">${q.choices.map((c, k) => `<button class="gb-choice" data-pick="${k}">${fracHTML(c)}</button>`).join('')}</div>`
+           <p class="gb-qtext${q.kind ? ' gb-rotq' : ''}">${rotHTML(fracHTML(q.text))}</p>
+           ${q.kind === 'turn' ? `<div class="gb-turn"><button class="gb-turn-shape" data-turn aria-label="톡 치면 시계 방향으로 90도 돌아요">${shapeSVG(markMask(q.shape))}</button><p class="gb-turn-n" data-turn-n>톡 0번 — 도형을 톡 치면 돌아요</p><button class="gb-btn" data-turn-done>다 됐어요</button></div>`
+             : `<div class="gb-choices${q.kind ? ' gb-rotc' : ''}">${q.choices.map((c, k) => `<button class="gb-choice" data-pick="${k}">${rotHTML(fracHTML(c))}</button>`).join('')}</div>`}`
       : '';
   const goLabel = qz.passed ? (quizThen ? `${gbIcon('play')} ${opt.playWord} 시작` : '한 묶음 더 풀기') : qz.pack ? '처음부터 다시' : qz.review ? '다시 도전' : '문제 시작';
   show(`
     <div class="gb-quiz" data-gb="quiz">
       ${quizRoom ? `<div class="gb-qroom" data-gb="qroom" role="status"><span data-qroom-text></span><button class="gb-btn" data-qroom-start hidden></button></div>` : ''}
-      ${semOn ? '' : `<h2>${gbIcon('ticket')} ${isSem() ? '셈 풀고' : '문제 풀고'} 이용권 받기</h2>`}
-      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · 1장에 한 ${opt.playWord} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint">${hubState.q}문제 중 <b>${hubState.pass}개</b> 맞히면 <b>이용권 ${hubState.per}장</b> · ${opt.playWord} 한 판 = 이용권 1장 · 지금 <b>${hubState.tix}장</b></p>`}
+      ${semOn ? '' : `<h2>${gbIcon('ticket')} ${freeQz() ? `문제 풀고 시작하기` : `${isSem() ? '셈 풀고' : '문제 풀고'} 이용권 받기`}</h2>`}
+      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · 1장에 한 ${opt.playWord} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint">${pref.s === 'rot' ? ROT_HINT.q : hubState.q}문제 중 <b>${pref.s === 'rot' ? ROT_HINT.pass : hubState.pass}개</b> 맞히면 ${freeQz() ? '<b>시작</b>!' : `<b>이용권 ${hubState.per}장</b> · ${opt.playWord} 한 판 = 이용권 1장 · 지금 <b>${hubState.tix}장</b>`}</p>`}
       ${qz.pack || (semPicked() && !qz.pickGrade) ? '' : `<div class="gb-opts">
-        ${isSem() ? '' : `<div class="gb-seg">${[...(opt.quizSubject === 'sci' ? [['sci', '과학']] : []), ['math', '수학'], ['eng', '영어'], ['music', '음악']].map(([v, t]) => `<button class="gb-pill ${pref.s === v ? 'on' : ''}" data-subj="${v}">${t}</button>`).join('')}</div>`}
+        ${isSem() ? '' : `<div class="gb-seg">${subjList().map(([v, t]) => `<button class="gb-pill ${pref.s === v ? 'on' : ''}" data-subj="${v}">${t}</button>`).join('')}</div>`}
         <div class="gb-seg">${grades.join('')}</div></div>`}
       ${body}
       <p class="gb-msg" data-frac-ok>${qz.msg}</p>
@@ -317,6 +322,11 @@ function renderQuiz() {
   const shownAt = performance.now(), fresh = () => performance.now() - shownAt < QUIZ_ARM_MS;
   const gradeBtn = $('[data-qgrade]'); if (gradeBtn) gradeBtn.onclick = () => { if (fresh()) return; qGen++; semCur?.stop(); semCur = null; Object.assign(qz, { pack: null, i: 0, answers: [], busy: false, passed: false, review: '', msg: '', pickGrade: true }); renderQuiz(); };
   $$('[data-pick]').forEach((b) => b.onclick = () => pickAnswer(Number(b.dataset.pick)));
+  // 톡 돌리기(1.39) — 답 = 시계 방향 톡 수 mod 4(보기 '0'~'3' 의 번호). 막 그린 창의 유령 클릭은 안 받는다
+  const turnBtn = $('[data-turn]');
+  if (turnBtn) { let n = 0; const svg = turnBtn.firstElementChild;
+    turnBtn.onclick = () => { if (fresh()) return; n += 1; if (svg) svg.style.transform = `rotate(${n * 90}deg)`; $('[data-turn-n]').textContent = `톡 ${n}번 · 시계 방향 ${n * 90}°`; opt.sfx?.tick?.(); };
+    $('[data-turn-done]').onclick = () => { if (fresh()) return; pickAnswer(n % 4); }; }
   const goBtn = $('[data-qgo]'); if (goBtn) goBtn.onclick = () => startPack();
   $('[data-qback]').onclick = () => { if (fresh()) return; const r = quizRoom; quizRoom = null; quizThen = null; hide(); paintRank(); r?.onClose?.(); };
   paintQuizRoom();
@@ -351,14 +361,19 @@ async function submitPack() {
     if (j.tooFast) { await new Promise((r) => setTimeout(r, Math.min(8000, j.waitMs + 200))); j = await gradePack(pack.pid, qz.answers); }
     if (gen !== qGen) return;
     if (j.error) throw new Error(j.error);
-    qz.review = pack.sem ? pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${fracHTML(q.q)} = <b>${fracHTML(q.final)}</b></div>`).join('') : pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${fracHTML(q.text.replace('= ?', '').replace('→ ?', '→'))} <b>${fracHTML(q.choices[j.answers[k]])}</b></div>`).join('');
-    if (j.ticket) { qz.passed = true; qz.msg = `${gbIcon('sparkle')} ${j.total}문제 중 ${j.correct}문제 정답! <b>이용권 +${j.ticket}</b> (지금 ${j.tix}장)`; opt.sfx?.win?.(); }
-    else { qz.passed = false; qz.msg = `${j.total}문제 중 ${j.correct}문제 — <b>${j.pass}개</b> 이상 ${pack.sem ? '답 안 보고 풀면' : '맞히면'} 이용권! 다시 도전해요`; }
+    qz.review = pack.sem ? pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${fracHTML(q.q)} = <b>${fracHTML(q.final)}</b></div>`).join('') : pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${rotHTML(fracHTML(q.text.replace('= ?', '').replace('→ ?', '→')))} <b>${q.kind === 'turn' ? (j.answers[k] ? `톡 ${j.answers[k]}번` : '톡 0번(4번)') : rotHTML(fracHTML(q.choices[j.answers[k]]))}</b></div>`).join('');
+    if (j.ticket) { qz.passed = true; qz.msg = `${gbIcon('sparkle')} ${j.total}문제 중 ${j.correct}문제 정답! ${freeQz() ? '<b>이제 시작해요</b>' : `<b>이용권 +${j.ticket}</b> (지금 ${j.tix}장)`}`; opt.sfx?.win?.(); }
+    else { qz.passed = false; qz.msg = `${j.total}문제 중 ${j.correct}문제 — <b>${j.pass}개</b> 이상 ${pack.sem ? '답 안 보고 풀면' : '맞히면'} ${freeQz() ? '시작' : '이용권'}! 다시 도전해요`; }
   } catch {
     // 🔴 채점 서버만 죽어도 이용권 0 인 아이가 갇힌다 — 시작 관문에서 왔으면 «그냥 하기» 출구(교차검증 codex)
     qz.msg = quizThen ? '채점 서버가 잠시 대답이 없어요. <button class="gb-link" data-qfree>학교 점수 없이 그냥 하기</button>' : '채점 서버가 잠시 대답이 없어요. 조금 뒤에 다시 해 주세요.';
   } finally { if (gen === qGen) { qz.pack = null; qz.busy = false; renderQuiz(); } }
 }
+// 최근 본 문항 지문 50개(1.38) — 다음 묶음을 낼 때 허브가 피한다(같은 문항 되풀이 ≤ 5% · 지문 = 문항 글의 FNV 8자리, 개인정보 아님)
+const SEEN_Q = 50;
+const seenQ = () => { try { const a = JSON.parse(localStorage.getItem(hubKey('seenQ')) || '[]'); return Array.isArray(a) ? a.filter((h) => /^[0-9a-f]{8}$/.test(h)).slice(-SEEN_Q) : []; } catch { return []; } };
+const qHashC = (text) => { let h = 0x811c9dc5; const s = String(text); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
+function rememberQ(qs) { try { localStorage.setItem(hubKey('seenQ'), JSON.stringify([...seenQ(), ...qs.map((q) => qHashC(q.text))].slice(-SEEN_Q))); } catch { /* 저장 막힘 = 피하기 없이 */ } }
 async function startPack() {
   if (qz.busy) return;
   if (qz.passed && quizThen) { const go = quizThen; quizThen = null; qz.passed = false; hide(); go(); return; }
@@ -367,9 +382,10 @@ async function startPack() {
   try {
     const pref = quizPref();
     if (isSem()) saveQuizPref(pref);   // 그대로 시작해도 «골랐다»로 친다
-    const p = await newPack(pref.s, pref.g);
+    const p = await newPack(pref.s, pref.g, seenQ());
     if (gen !== qGen) return;
     if (!p || !p.qs || !p.qs.length) throw new Error('pack');
+    if (!p.sem) rememberQ(p.qs);
     Object.assign(qz, { pack: p, i: 0, answers: [], msg: isSem() ? `${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 이용권 ${hubState.per}장` : '' });
   } catch {
     // 🔴 문제 서버가 죽었는데 이용권이 0이면 아이가 이 화면에 갇힌다 — «그냥 하기»로 빠져나갈 문을 연다(교차검증 codex)

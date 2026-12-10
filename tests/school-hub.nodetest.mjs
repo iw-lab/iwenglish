@@ -438,3 +438,9 @@ test('HB-GHOST 유령 기록 — 저장·덮기·별명 검사·상대 고르기
   tick(3 * 864e5); await call('/ghost', { dh, k: 'time', best: 3, nick: '용감한 수달', data: D });
   assert.equal((await call('/ghosts', { dh: dh2, k: 'time', mine: 0 })).list.length, 1, '오늘 것만');
 });
+
+test('HB-WK 지난주 점수 낸 학교 · 그중 이번 주에도(학교 단위 숫자 둘)', async () => {
+  const { call } = await mk();
+  const r = await call('/wk', {});
+  assert.deepEqual(r, { wkSchools: 0, wkBack: 0 }, '빈 허브 = 0');
+});

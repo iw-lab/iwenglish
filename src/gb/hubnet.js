@@ -95,7 +95,7 @@ export async function selectSchool(code, sido) {
   return j;
 }
 export async function topSchools() { return hubCall(`schools?did=${hubDid()}`, null, 'GET'); }
-export async function newPack(subject, grade) { return hubCall('pack', { subject, grade }); }
+export async function newPack(subject, grade, avoid) { return hubCall('pack', avoid && avoid.length ? { subject, grade, avoid } : { subject, grade }); }
 export async function gradePack(pid, answers) {
   const j = await hubCall('grade', { pid, answers });
   if (typeof j.tix === 'number') { hubState.tix = j.tix; hubEmit(); }

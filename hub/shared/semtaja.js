@@ -134,7 +134,7 @@ export const semFor = (grade) => SEM_IDS.filter((id) => SEM[id].g <= Math.max(1,
 export function semProblem(stage, seed, k) {
   const s = SEM[stage]; if (!s) return null;
   const r = rng32(hash32(`sem:${stage}:${seed >>> 0}:${k}`)), p = s.gen(r);
-  return { q: p.q, steps: p.steps, ans: p.steps.at(-1).a };
+  return { q: p.q, steps: p.steps, ans: p.steps[p.steps.length - 1].a };   // .at() 는 Safari 15.4·Chrome 92 부터 — 옛 교실 태블릿(🔒 check-baseline-api S37)
 }
 export const SEM_SAME = (a, b) => { const x = Number(a), y = Number(b); return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) < 1e-6; };
 export { fr as semFrac };

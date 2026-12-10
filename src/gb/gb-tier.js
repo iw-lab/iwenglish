@@ -6,7 +6,10 @@
  * 서버 = ssam-tier(korea 계정 워커) · 규칙 = gb-tier-core.js(서버와 같은 파일).
  * 학교↔집 = «내 코드»(8글자). 코드 넣기는 글자판 단추로(한글 자판 상태여도 된다). 선행쌤에서 들어오면 주소 #gbt=코드 로 따라온다.
  * 🔴 자동 시험 브라우저(navigator.webdriver)는 서버에 안 보낸다 — 시험이 진짜 기록 칸을 더럽히지 않게. 시험 서버는 ?tier=<주소>(로컬만).
- * 🔴 개인 순위판 없음 — 남과 줄 세우는 화면은 만들지 않는다(gate-baseline B16).
+ * 🔴 남이 실린 순위판 없음 — 남의 별명·학교·점수 목록은 만들지 않는다(gate-baseline B16).
+ * 🏅 전국 순위(2026-12-10 사용자 «티어 옆에 전국 순위 · 게임 중에도 · 모든 게임») — «내» 순위 숫자만(전국 N위 / M명). 서버 응답 rank·total.
+ *    보이는 곳 셋: 첫 화면 알약(티어 옆) · 내 티어 창 · 게임 중 작은 표(판 시작~끝, 누름을 막지 않는다 · 단추·글자를 피해 네 귀퉁이 중 빈 곳).
+ *    게임이 자리를 정하려면 configureTier({ hud: 'bl'|'br'|'tl'|'tr' }) · 끄려면 hud: 'off'(gate-baseline B18 이 끈 까닭을 묻는다).
  */
 import { tierOf, tierKey, TITLES, TIERS, titleName, showCode, normCode, codeOk, CODE_ABC, XP } from './gb-tier-core.js';
 /* 배지 그림은 첫 화면 뒤에 따로 받는다(1.33.1 — 하루셈 첫 화면 250KB 상한을 2.9KB 넘김). 받기 전엔 같은 크기 빈칸, 받으면 알약을 다시 그린다 */
@@ -15,7 +18,7 @@ const tierBadgeSVG = (id, div = 0, cls = '') => (badgeFn ? badgeFn(id, div, cls)
 /* 알약이 화면에 보일 때 받는다 — 첫 실행 환영 화면처럼 순위 카드가 안 보이는 첫 화면엔 싣지 않는다(하루셈 첫 화면 측정) · 관찰기 없으면 바로 */
 function whenSeen(el) { if (badgeFn || badgeP) return; if (typeof IntersectionObserver === 'undefined') { void loadBadge(); return; }
   const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting && e.intersectionRect.width > 0)) { io.disconnect(); void loadBadge(); } }); io.observe(el); }
-function loadBadge() { return (badgeP ||= import('./gb-tier-badge.js').then((m) => { badgeFn = m.tierBadgeSVG; paintPills(); }).catch(() => {})); }
+function loadBadge() { return (badgeP ||= import('./gb-tier-badge.js').then((m) => { badgeFn = m.tierBadgeSVG; paintPills(); paintHud(); }).catch(() => {})); }
 const divIx = (t) => Math.max(0, ['IV', 'III', 'II', 'I'].indexOf(t.div));   /* IV=0 … I=3 → 배지 아래 별 1~4개 */
 import { gbIcon } from './gb-icons.js';
 import { hubKey } from './hubnet.js';
@@ -34,6 +37,12 @@ button.gb-tier-pill[data-gb="tier"].up > b { background: var(--tier); color: #ff
 @keyframes gb-tier-pop { 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { button.gb-tier-pill[data-gb="tier"].gain { animation: none; } }
 .gb-rank-head { flex-wrap: wrap; align-items: center; }
+/* 1.40.1 머리줄은 한 줄 — 넘치면 «이번 주»를 접고(data-tight) → 알약 안에서 티어 이름·순위를 두 줄로 쌓고(data-fold=stack) → 순위를 «12.3만위»로 → 그래도면 티어 이름을 접는다(배지 그림·읽어 주기 글에 남음) */
+.gb-rank-head > b, .gb-rank-head small { white-space: nowrap; } .gb-rank-head[data-tight] small { display: none; }
+button.gb-tier-pill[data-gb="tier"][data-fold] > b { display: inline-grid; grid-template-rows: auto auto; grid-auto-flow: column; column-gap: 4px; row-gap: 0; align-items: center; justify-items: start; }
+button.gb-tier-pill[data-gb="tier"][data-fold] > b > .gb-tb, button.gb-tier-pill[data-gb="tier"][data-fold] > b > i:not(.gb-tb) { grid-row: 1 / span 2; }
+button.gb-tier-pill[data-gb="tier"][data-fold] > b > span, button.gb-tier-pill[data-gb="tier"][data-fold] > b > em { font-size: 12px; line-height: 13px; margin-left: 0; }
+button.gb-tier-pill[data-gb="tier"][data-fold="name"] > b > span { display: none; }
 .gb-tier-sheet { max-width: 440px; }
 .gb-tier-badge { width: 112px; height: 116px; margin: 0 auto 2px; display: grid; place-items: center; position: relative; }
 .gb-tier-badge .gb-tb { width: 112px; height: 116px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45)); }
@@ -52,6 +61,15 @@ button.gb-tier-pill[data-gb="tier"].up > b { background: var(--tier); color: #ff
 .gb-tier-reveal .gb-tb { width: 132px; height: 136px; filter: drop-shadow(0 0 16px var(--tier)); } .gb-tier-reveal b { font: 900 28px var(--gb-font); color: var(--gb-gold); } .gb-tier-reveal span { font: 800 16px var(--gb-font); }
 @keyframes gb-tb-in { 0% { scale: 0.3; opacity: 0; rotate: -12deg; } 16% { scale: 1.1; opacity: 1; rotate: 4deg; } 26% { scale: 1; rotate: 0deg; } 82% { opacity: 1; } 100% { opacity: 0; scale: 1.05; } }
 @media (prefers-reduced-motion: reduce) { .gb-tier-badge .gb-tb, .gb-tier-reveal { animation: none; } }
+.gb-rank button.gb-tier-pill[data-gb="tier"] em, .gb-tier-hud em { font-style: normal; font-weight: 900; color: var(--gb-gold, #ffd166); margin-left: 3px; }
+.gb-tier-nat { margin: -2px 0 8px; font-size: 15px; } .gb-tier-nat b { color: var(--gb-gold, #ffd166); font-size: 18px; } .gb-tier-nat small { color: var(--gb-dim); font-size: 12.5px; }
+/* 🏅 게임 중 티어·전국 순위(1.40) — 누름을 막지 않고(pointer-events none) 작게 · 귀퉁이는 스크립트가 빈 곳을 고른다 */
+.gb-tier-hud { position: fixed; z-index: 950; pointer-events: none; display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px 0 3px; border-radius: 999px; background: rgba(8, 12, 28, 0.74); border: 1.5px solid var(--tier); color: #fff; font: 800 12px/1 var(--gb-font, system-ui, sans-serif); white-space: nowrap; }
+.gb-tier-hud .gb-tb { width: 20px; height: 21px; } .gb-tier-hud[hidden] { display: none; }
+.gb-tier-hud[data-spot="bl"] { left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); }
+.gb-tier-hud[data-spot="br"] { right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
+.gb-tier-hud[data-spot="tl"] { left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); }
+.gb-tier-hud[data-spot="tr"] { right: max(8px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); }
 .gb-tier-title { margin: 0 0 8px; font-weight: 800; color: var(--gb-gold); font-size: 15px; }
 .gb-tier-bar { height: 10px; border-radius: 6px; background: var(--gb-panel-2); overflow: hidden; margin: 4px 0 6px; } .gb-tier-bar u { display: block; height: 100%; }
 .gb-tier-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 10px; }
@@ -91,7 +109,7 @@ export const TIER_URL = 'https://ssam-tier.simssijjang-korea.workers.dev';
 const KEY = 'gb.tier';
 const MIN_ROUND_MS = 15_000;   // 15초 안에 끝난 판은 안 보낸다(서버 같은 게임 간격 15초와 같게 · 시작·나가기 마구 누르기)
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const opt = { url: '', game: '', name: '', minMs: MIN_ROUND_MS };
+const opt = { url: '', game: '', name: '', minMs: MIN_ROUND_MS, hud: '' };
 
 /** 선택: configureTier({ game: 'id', name: '게임 이름' }) — 안 부르면 허브 키·문서 제목에서 읽는다 */
 export function configureTier(o) { Object.assign(opt, o || {}); }
@@ -133,16 +151,18 @@ function take(j) {
   if (Array.isArray(j.titles)) tierState.titles = j.titles.filter((t) => typeof t === 'string').slice(0, 40);
   if (typeof j.nick === 'string') tierState.nick = j.nick.slice(0, 24);
   if (j.code && codeOk(j.code)) tierState.code = j.code;
-  tierState.at = Date.now(); save(tierState); paintPills(); return true;
+  // 숫자로만(응답 글자가 innerHTML 에 들어가지 않게) · 순위가 없거나 엉터리인 응답이면 옛 순위를 지운다(안 지우면 낡은 «전국 N위»가 계속 — 교차검증 codex·grok·meta)
+  if (rankOk(j.rank, j.total)) { tierState.rank = Number(j.rank); tierState.total = Number(j.total); } else { delete tierState.rank; delete tierState.total; }
+  tierState.at = Date.now(); save(tierState); paintPills(); paintHud(); return true;
 }
 
 /* ── 판 시작·끝 (gb-school 이 부른다) ─────────────────────────── */
-export function tierStart() { flush(false); pending = { at: Date.now() }; }
+export function tierStart() { flush(false); pending = { at: Date.now() }; hudSync(); }
 export function tierEnd(won) { flush(!!won); }
 /** 첫 화면(순위 카드)이 다시 보였다 = 판이 끝났다. gbFinish 를 안 부르는 게임(이용권 없는 판은 정산을 건너뜀 — 냥장난 카페 2026-11-15 배포본 실측: 한 판 끝내도 요청 0)도 여기서 보낸다(이김 여부는 모름 → 기본 점수) */
-export function tierHomeSeen() { if (pending && Date.now() - pending.at >= opt.minMs) flush(false); }
+export function tierHomeSeen() { if (pending && Date.now() - pending.at >= opt.minMs) flush(false); else hudSync(); }
 function flush(won) {
-  const p = pending; pending = null;
+  const p = pending; pending = null; hudSync();
   if (!p || Date.now() - p.at < opt.minMs) return;
   void report(won);
 }
@@ -200,13 +220,13 @@ export async function tierRefresh() {
 /* ── 첫 화면 배지(학교 순위 카드 머리줄) ──────────────────────── */
 export function tierPillHTML() {
   const t = tierOf(tierState.xp || 0), g = lastGain && !lastGain.shown && Date.now() - lastGain.at < 120_000 ? lastGain : null;
-  const label = g?.up ? `승급! ${t.label}` : t.label;
-  return `<button type="button" class="gb-tier-pill${g?.up ? ' up' : ''}${g ? ' gain' : ''}" data-gb="tier" data-tier="${t.id}" aria-label="내 티어 ${esc(t.label)} — 눌러서 칭호·내 코드 보기"><b>${tierBadgeSVG(t.id, divIx(t), 'sm')}<span>${esc(label)}</span>${g && g.n ? `<i>+${g.n}</i>` : ''}</b></button>`;
+  const label = g?.up ? `승급! ${t.label}` : t.label, rk = rankText();
+  return `<button type="button" class="gb-tier-pill${g?.up ? ' up' : ''}${g ? ' gain' : ''}" data-gb="tier" data-gb-rank="1" data-tier="${t.id}" aria-label="내 티어 ${esc(t.label)}${rk ? ` · ${rk}` : ''} — 눌러서 칭호·내 코드 보기"><b>${tierBadgeSVG(t.id, divIx(t), 'sm')}<span>${esc(label)}</span>${rk ? `<em>${rk}</em>` : ''}${g && g.n ? `<i>+${g.n}</i>` : ''}</b></button>`;
 }
 /** paintRank 가 innerHTML 을 새로 쓴 뒤 부른다 */
 export function bindTierPill(root) {
   const b = root?.querySelector('[data-gb="tier"]'); if (!b) return;
-  pillEls.add(b); b.addEventListener('click', () => openTier()); whenSeen(b);
+  pillEls.add(b); b.addEventListener('click', () => openTier()); whenSeen(b); watchHead(b);
   if (lastGain && !lastGain.shown && b.classList.contains('gain')) setTimeout(() => { if (lastGain) lastGain.shown = true; }, 6000);
   void tierRefresh();
 }
@@ -214,8 +234,90 @@ function paintPills() {
   for (const b of [...pillEls]) {
     if (!b.isConnected) { pillEls.delete(b); continue; }
     const tmp = document.createElement('div'); tmp.innerHTML = tierPillHTML(); const nb = tmp.firstElementChild;
-    b.replaceWith(nb); pillEls.delete(b); pillEls.add(nb); nb.addEventListener('click', () => openTier()); whenSeen(nb);   // 바꿔 낀 알약을 다시 지켜본다(옛 알약 관찰은 떨어져 나간다)
+    b.replaceWith(nb); pillEls.delete(b); pillEls.add(nb); nb.addEventListener('click', () => openTier()); whenSeen(nb); fitHead(nb);   // 바꿔 낀 알약을 다시 지켜본다(옛 알약 관찰은 떨어져 나간다)
   }
+}
+
+/* ── 전국 순위 글자 ─────────────────────────────────────────── */
+const fmtN = (n) => Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('ko-KR');
+/** 순위 숫자가 멀쩡한가 — 양의 안전한 정수 · 순위 ≤ 전체(«Infinity»·글자·음수는 버린다 — 교차검증 codex) */
+function rankOk(r, t) { const a = Number(r), b = Number(t); return Number.isSafeInteger(a) && Number.isSafeInteger(b) && a > 0 && b >= a; }
+function rankText() { return rankOk(tierState.rank, tierState.total) ? `전국 ${fmtN(tierState.rank)}위` : ''; }
+/** 좁을 때 쓰는 짧은 순위 — 1만 넘으면 «12.3만위»(정확한 수는 읽어 주기 글·내 티어 창) */
+function rankShort() { const r = Number(tierState.rank); return r >= 10000 ? `전국 ${(Math.floor(r / 1000) / 10).toLocaleString('ko-KR')}만위` : rankText(); }
+
+/* ── 머리줄 한 줄 맞추기(1.40.1 · 2026-12-10 타자왕국 폰 «이번/주» 두 줄 — 여섯 자리 순위면 머리줄이 두 줄이 돼 첫 화면 시작 단추가 밀린다) ── */
+function headWraps(h) {
+  const t = h.firstElementChild; if (!t) return false; const tb = t.getBoundingClientRect().bottom;
+  return [...h.children].some((c) => { const r = c.getBoundingClientRect(); return r.height > 0 && (r.top + r.bottom) / 2 > tb; });
+}
+function fitHead(b) {
+  const h = b && b.isConnected && b.closest('.gb-rank-head'); if (!h) return;
+  const em = b.querySelector('em');
+  delete h.dataset.tight; delete b.dataset.fold; if (em) em.textContent = rankText();
+  if (!headWraps(h)) return;
+  h.dataset.tight = '1'; if (!headWraps(h) || !em) return;
+  b.dataset.fold = 'stack'; if (!headWraps(h)) return;
+  em.textContent = rankShort(); if (!headWraps(h)) return;
+  b.dataset.fold = 'name';
+}
+let headRO = null;
+function watchHead(b) {
+  fitHead(b); const h = b.closest('.gb-rank-head'); if (!h || typeof ResizeObserver !== 'function') return;
+  if (!headRO) headRO = new ResizeObserver((es) => { for (const e of es) { const p = e.target.querySelector('[data-gb="tier"]'); if (p) fitHead(p); } });
+  headRO.observe(h);   /* 숨었다 보일 때·화면 폭이 바뀔 때 다시 맞춘다 */
+}
+
+/* ── 게임 중 티어·전국 순위(1.40 · 2026-12-10 «게임중에도») ──────────
+ *   판 시작(tierStart)~끝(flush) 사이에만 · 첫 화면 알약이 보이면 숨는다(같은 것 둘) · 누름을 막지 않는다(pointer-events none)
+ *   자리: configureTier({hud}) 가 있으면 거기, 없으면 왼아래→오른아래→왼위→오른위 중 단추·글자가 없는 곳(2초마다 다시 본다 — 게임 화면이 바뀐다) */
+let hud = null, hudTimer = 0;
+const SPOTS = ['bl', 'br', 'tl', 'tr'];
+const HIT = 'button, a[href], input, textarea, select, label, [role="button"], [contenteditable=""], [contenteditable="true"], img, svg, video';
+function pillSeen() {
+  for (const b of pillEls) {
+    if (!b.isConnected) continue;
+    const r = b.getBoundingClientRect(); if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+    if (top && (top === b || b.contains(top))) return true;
+  }
+  return false;
+}
+/** 표 자리 밑에 단추·글자·그림이 있나(캔버스·빈 판은 괜찮다) */
+function spotBusy(el) {
+  const r = el.getBoundingClientRect(); if (!r.width) return false;
+  for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
+    const t = document.elementFromPoint(x, y); if (!t || t === document.body || t === document.documentElement || t.tagName === 'CANVAS') continue;
+    if (t.closest(HIT)) return true;
+    for (const n of t.childNodes) if (n.nodeType === 3 && n.textContent.trim()) return true;
+  }
+  return false;
+}
+function placeHud() {
+  if (SPOTS.includes(opt.hud)) { hud.dataset.spot = opt.hud; return; }
+  const cur = hud.dataset.spot; if (cur && !spotBusy(hud)) return;
+  for (const s of SPOTS) { hud.dataset.spot = s; if (!spotBusy(hud)) return; }
+  hud.dataset.spot = 'bl';   // 네 귀퉁이 다 차면 왼아래(누름은 안 막는다)
+}
+function paintHud() {
+  if (!hud) return;
+  const t = tierOf(tierState.xp || 0), rk = rankText();
+  hud.dataset.tier = t.id; hud.setAttribute('aria-label', `내 티어 ${t.label}${rk ? ` · ${rk}` : ''}`);
+  hud.innerHTML = `${tierBadgeSVG(t.id, divIx(t), 'sm')}<span>${esc(t.label)}</span>${rk ? `<em>${rk}</em>` : ''}`;
+}
+/** 판 중이면 보이고(자리 고르기), 아니면 숨긴다 */
+export function hudSync() {
+  if (typeof document === 'undefined' || !document.body) return;
+  const on = !!pending && opt.hud !== 'off' && !document.hidden && !pillSeen();
+  // 판 중이면 표가 잠깐 숨어 있어도 다시 보기 시계는 돈다 — 알약이 보이는 채로 시작한 판은 시계가 없어 게임 화면으로 가도 표가 안 떴다(교차검증 codex)
+  if (pending && !hudTimer) hudTimer = setInterval(hudSync, 2000);
+  if (!pending && hudTimer) { clearInterval(hudTimer); hudTimer = 0; }
+  if (!on) { if (hud) hud.hidden = true; return; }
+  if (!hud) { hud = document.createElement('div'); hud.className = 'gb-tier-hud'; hud.dataset.gb = 'tier-hud'; hud.setAttribute('role', 'status'); paintHud(); void loadBadge(); }
+  const fs = document.fullscreenElement, host = fs && fs !== document.documentElement && fs !== document.body && !/^(CANVAS|VIDEO|IMG|IFRAME|OBJECT|EMBED)$/.test(fs.tagName) ? fs : document.body;   // 게임 칸만 전체 화면이면 그 안에(밖은 안 보인다)
+  if (hud.parentNode !== host) host.appendChild(hud);
+  hud.hidden = false; placeHud();
 }
 
 /* ── 내 티어 창 ────────────────────────────────────────────── */
@@ -238,6 +340,7 @@ export function openTier(view = 'main', _ready = false) {
   const L = sheet(`
     <div class="gb-tier-badge" data-tier="${t.id}">${tierBadgeSVG(t.id, divIx(t), 'big')}</div>
     <h2>${esc(t.label)}</h2>
+    ${rankOk(s.rank, s.total) ? `<p class="gb-tier-nat" data-tier-rank>전국 <b>${fmtN(s.rank)}위</b> <small>${fmtN(s.total)}명 중 · 상위 ${Math.max(1, Math.min(100, Math.ceil((s.rank / Math.max(1, s.total)) * 100)))}%</small></p>` : ''}
     <div class="gb-tier-ladder" aria-label="배지 7단계">${TIERS.map((x, k) => `<span class="${k < t.i ? 'got' : k === t.i ? 'now' : 'lock'}">${tierBadgeSVG(x.id, k < t.i ? 3 : k === t.i ? divIx(t) : 0, 'sm')}<small>${esc(x.name)}</small></span>`).join('')}</div>
     ${t.i + 1 < TIERS.length ? `<p class="gb-tier-next" data-tier="${TIERS[t.i + 1].id}">${tierBadgeSVG(TIERS[t.i + 1].id, 0, 'sm')}<span>다음 배지 <b>${esc(TIERS[t.i + 1].name)}</b>까지 <b>${Math.max(0, TIERS[t.i + 1].at - (s.xp || 0))}점</b></span></p>` : ''}
     <p class="gb-tier-title">${top ? `칭호 «${esc(titleName(top))}»` : '첫 판을 끝내면 칭호가 생겨요'}${s.nick ? ` · ${esc(s.nick)}` : ''}</p>

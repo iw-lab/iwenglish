@@ -13,11 +13,11 @@ const J = (body, status = 200, cacheSec = 0) => new Response(JSON.stringify(body
 /* 직접 연결(1.10.0 · 2026-10-19 타자왕국 «Pages 함수 하루 10만 무료 한도» — 중계를 걷고 게임이 워커를 바로 부른다):
    DIRECT_ORIGINS(쉼표 · «*.도메인» 허용)에 든 출처의 브라우저 요청만 비밀 머리글 없이 받는다. IP 해시는 워커가 직접(IP_SALT · 원문 저장 0) */
 const cors = (res, origin) => { if (!origin) return res; const h = new Headers(res.headers); h.set('access-control-allow-origin', origin); h.set('vary', 'origin'); return new Response(res.body, { status: res.status, headers: h }); };
-const hubOf = (env) => new Hub({ db: env.DB, secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY });
+const hubOf = (env) => new Hub({ db: env.DB, secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY, minDevices: env.MIN_SCHOOL_DEVICES });
 // 저장소: D1(env.DB) 이 있으면 그대로, 없고 HUB_DO 가 있으면 Durable Object 하나에 맡긴다(같은 Hub 코드 · 같은 스키마·트리거)
-const handle = (env, path, body) => (env.DB || !env.HUB_DO ? hubOf(env).handle(path, body) : env.HUB_DO.get(env.HUB_DO.idFromName('hub')).handle(path, body));
+const handle = (env, path, body) => (env.DB || !env.HUB_DO ? hubOf(env).handle(path, body) : env.HUB_DO.get(env.HUB_DO.idFromName(env.HUB_ID || 'hub')).handle(path, body));
 const POSTS = new Set(['/me', '/select', '/pack', '/grade', '/spend', '/refund', '/result', '/play', '/ghost', '/ghosts']);
-const adminOf = (env, op, a) => (env.DB || !env.HUB_DO ? hubOf(env).admin(op, a) : env.HUB_DO.get(env.HUB_DO.idFromName('hub')).admin(op, a));
+const adminOf = (env, op, a) => (env.DB || !env.HUB_DO ? hubOf(env).admin(op, a) : env.HUB_DO.get(env.HUB_DO.idFromName(env.HUB_ID || 'hub')).admin(op, a));
 /* 🚚 이사 길(1.19.0 · 2026-11-04 «허브를 korea 로 · 기록째») — ADMIN_KEY(32자+) 가 깔린 허브에서, 같은 열쇠를 x-bo-admin 머리글로 낸 요청만.
    열쇠가 없거나 틀리면 «없는 길»(404)처럼 보인다. 브라우저 직접 연결·중계 길과 섞이지 않게 맨 먼저 가른다 */
 async function keyOk(got, want) {
@@ -47,11 +47,14 @@ async function neis(url, ctx) {   // NEIS 조회 — 엣지 캐시 7일(학교 �
 
 export default {
   async fetch(req, env, ctx) {
-    const url = new URL(req.url), path = url.pathname;
+    const url = new URL(req.url); let path = url.pathname;
     if (path === '/health') return J({ ok: true, v: 1, frozen: env.FROZEN === '1' });
     if (path.startsWith('/admin/')) return adminRoute(req, env, url, path);
+    /* 시험 칸 — 자동 시험 브라우저가 /qa/… 로 부르면 같은 코드·다른 저장칸(이름 뒤 -qa). D1 을 쓰는 허브엔 칸이 없으니 404 */
+    if (path.startsWith('/qa/')) { if (env.DB || !env.HUB_DO) return cors(J({ error: 'qa' }, 404), req.headers.get('origin') || ''); env = { ...env, HUB_ID: `${env.HUB_ID || 'hub'}-qa` }; path = path.slice(3); }
     /* IP 하나당 1분 상한(1.11.0 · RL 바인딩이 있을 때만) — 넘으면 저장소에 닿기 전에 429 */
     if (env.RL) { try { const { success } = await env.RL.limit({ key: req.headers.get('cf-connecting-ip') || 'none' }); if (!success) return cors(J({ error: 'busy' }, 429), req.headers.get('origin') || ''); } catch { /* 상한기 장애 — 막지 않는다 */ } }
+    if ((path === '/xfer/put' || path === '/xfer/take') && (env.XFER_ORIGINS || env.XFER === '1')) return xferRoute(req, env, path);   /* 기기 옮김 코드(키트 1.37 · 켠 게임만 — XFER_ORIGINS 또는 XFER=1) */
     const origin = req.headers.get('origin') || '';
     const direct = originOk(origin, env.DIRECT_ORIGINS) && !!env.IP_SALT;
     if (direct && req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400', vary: 'origin' } });
@@ -76,6 +79,7 @@ async function route(req, env, ctx, url, path, iph) {
       const r = await handle(env, '/top', isDid(did) ? { dh: await didHash(did) } : {});
       return J(r.body, r.status);
     }
+    if (path === '/wk' && req.method === 'GET') { const r = await handle(env, '/wk', {}); return J(r.body, r.status, 300); }
     if (req.method !== 'POST' || !POSTS.has(path)) return J({ error: 'not found' }, 404);
     /* 이사 중(FROZEN=1) — 쓰기는 잠깐 쉰다(게임은 «안 닿음»으로 보고 점수 없는 판으로 연다 · 옮긴 뒤 새 허브에서 이어진다) */
     if (env.FROZEN === '1') return J({ error: 'moving' }, 503);
@@ -98,4 +102,24 @@ async function route(req, env, ctx, url, path, iph) {
     const r = await handle(env, path, body);
     return J(r.body, r.status);
   }
+}
+
+/* 기기 옮김 코드(키트 1.37 · README «기기 옮기기 코드») — 출처 = DIRECT_ORIGINS(직결판) 또는 XFER_ORIGINS(중계판 · 이 두 길만). 본문 24 KiB 까지만 읽는다 */
+const XJ = (body, status, origin) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': origin, vary: 'origin' } });
+async function xferRoute(req, env, path) {
+  const origin = req.headers.get('origin') || '';
+  if (!(originOk(origin, env.DIRECT_ORIGINS) || originOk(origin, env.XFER_ORIGINS)) || !env.IP_SALT) return J({ error: 'origin' }, 403);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400', vary: 'origin' } });
+  if (req.method !== 'POST') return XJ({ error: 'method' }, 405, origin);
+  if (env.DB || !env.HUB_DO) return XJ({ error: 'store' }, 404, origin);
+  if (env.FROZEN === '1') return XJ({ error: 'moving' }, 503, origin);
+  if (Number(req.headers.get('content-length') || 0) > 24576) return XJ({ error: 'big' }, 413, origin);
+  const rd = req.body?.getReader(); const parts = []; let n = 0;
+  if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.byteLength; if (n > 24576) { rd.cancel().catch(() => {}); return XJ({ error: 'big' }, 413, origin); } parts.push(value); }
+  const buf = new Uint8Array(n); let o = 0; for (const p of parts) { buf.set(p, o); o += p.byteLength; }
+  let b; try { b = JSON.parse(new TextDecoder().decode(buf)); } catch { return XJ({ error: 'json' }, 400, origin); }
+  const iph = await ipHash(req.headers.get('cf-connecting-ip') || '', env.IP_SALT);
+  const stub = env.HUB_DO.get(env.HUB_DO.idFromName(env.HUB_ID || 'hub'));
+  const r = path === '/xfer/put' ? await stub.xfer('put', { save: b?.save, iph }) : await stub.xfer('take', { code: b?.code, iph });
+  return XJ(r.body, r.status, origin);
 }

@@ -3,7 +3,7 @@
  * 🔴 원칙(2026-10-11 사용자 «심플하고 세련된 UI · 직관적인»): 주 행동 단추 1개 · 같은 종류는 같은 모양 · 장식 띠·배지 남발 금지 ·
  *    글자 ≥ 12px · 누르는 곳 ≥ 44px · 첫 화면 맨 위 = 학교 순위(접지 않음).
  */
-:root {
+:where(:root) {   /* 우선도 0 — 게임의 :root 덮기가 CSS 싣는 순서와 상관없이 이긴다(2026-12-02 · tests/ui-token-order.test.mjs) */
   --gb-bg: #0f1729;
   --gb-panel: rgba(255, 255, 255, 0.055);
   --gb-panel-2: rgba(255, 255, 255, 0.09);
@@ -273,3 +273,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 @media (prefers-reduced-motion: reduce) { .gb-pick, .gb-pick::after, .gb-tapme, .gb-tapcue { animation: none; } }
 
 /* 🏅 개인 티어 모양은 gb-tier.js 가 스스로 싣는다(구성 스타일시트 — CSP 무관 · 키트 CSS 를 안 읽는 게임도 · 1.32) */
+/* 도형 돌리기 문제(1.39) — 긴 지문은 작게 · 그림 보기 4개 2×2 · 톡 돌리기 */
+.gb-qtext.gb-rotq { font-size: clamp(17px, 4.4vw, 24px); line-height: 1.5; }
+.gb-shape { display: inline-block; vertical-align: middle; width: 2.6em; height: 2.6em; }
+.gb-shape-bg { fill: var(--gb-panel-2); stroke: var(--gb-line); stroke-width: 0.06; }
+.gb-shape-c { fill: var(--gb-accent, #f5b301); stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.06; }
+.gb-rotc .gb-choice { min-height: 96px; }
+.gb-rotc .gb-shape { width: 80px; height: 80px; }
+.gb-turn { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.gb-turn-shape { border: 0; background: none; padding: 6px; cursor: pointer; touch-action: manipulation; }
+.gb-turn-shape .gb-shape { width: min(46vw, 190px); height: min(46vw, 190px); transition: transform 0.22s ease-out; }
+.gb-turn-n { margin: 0; font-weight: 700; color: var(--gb-sub, var(--gb-text)); }
+.gb-review .gb-shape { width: 1.8em; height: 1.8em; }

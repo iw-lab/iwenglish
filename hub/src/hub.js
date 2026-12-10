@@ -6,7 +6,8 @@
 //    · 환불 = spent.state 'spent'→'refunded' UPDATE 하나(쓴 지 TICKET_REFUND_SEC 안 · 결과를 아직 안 낸 것만). 트리거가 그 전이일 때만 tix+1.
 //    · 채점 보상 = used INSERT 하나(묶음 정규형 해시가 PK). 트리거가 correct·tix 를 올린다 → 같은 묶음 재제출은 충돌로 배치 전체 롤백.
 //    · 결과 = scored INSERT 하나(ref 가 PK) + 같은 배치의 점수 갱신 — 같은 경기권 두 번 = 충돌로 배치 전체 롤백(이중 지급 0).
-import { makeQuestions } from '../shared/quiz.js';
+import { makeQuestions, AVOID_MAX } from '../shared/quiz.js';
+import { ROT_PACK } from '../shared/rot.js';   // 도형 돌리기(1.39) — 보기 4개라 3문제 중 2개
 import { makeSemPack, gradeSem, SEM_PASS } from '../shared/sempack.js';
 import { T, kstDay, kstWeek, isDh, isCode, isRef, packKey, seal, unseal, shortName, SIDO, isCanonicalToken, tokenKey, resultPoints } from '../shared/school.js';
 import { ghostNickOk, isGhostKey, isGhostData, GHOST_KEEP_DAYS, GHOST_LIST } from '../shared/ghost.js';
@@ -49,6 +50,7 @@ export const SCHEMA = [
   `CREATE TRIGGER IF NOT EXISTS grade_give AFTER INSERT ON used
      BEGIN UPDATE dev SET correct = correct + NEW.c, tix = tix + NEW.t, packs = packs + 1 WHERE dh = NEW.dh; END`,
   `CREATE INDEX IF NOT EXISTS board_rank ON board (period, k, s DESC)`,
+  `CREATE INDEX IF NOT EXISTS dev_school ON dev (school)`,
   // 첫 화면 통계(1.4.0) — 🔴 세는 쿼리가 표를 통째로 훑으면 D1/DO 무료 한도(하루 읽은 행 500만)를 갉아먹는다(check-db-reads 게이트).
   //   그래서 «쓸 때 트리거가 센다»: cnt(합계 3칸) · pact(한 번이라도 논 기기) · sch(학교) · dact(그날 논 기기) · dplay(그날 판 수).
   //   첫 화면은 cnt 3행 + 오늘 dact 범위 + dplay 1행만 읽는다. KST 날짜 = date(at/1000 + 9시간).
@@ -118,7 +120,7 @@ export const PLAY_DAY_CAP = 40;
 export const kstDayStart = (ms) => { const d = new Date(ms + 9 * 3600e3); d.setUTCHours(0, 0, 0, 0); return d.getTime() - 9 * 3600e3; };
 
 const json = (body, status = 200) => ({ status, body });
-const SUBJ = ['math', 'eng', 'music', 'sci'];   // sci = 과학(1.31 · 게임이 configureSchool({ quizSubject: 'sci' }))
+const SUBJ = ['math', 'eng', 'music', 'sci', 'rot'];   // rot = 도형 돌리기(1.39 · 보기 4개·톡 돌리기)   // sci = 과학(1.31 · 게임이 configureSchool({ quizSubject: 'sci' }))
 const dup = (e) => /UNIQUE|PRIMARY|constraint/i.test(String(e?.message || e));
 
 export class Hub {
@@ -128,9 +130,9 @@ export class Hub {
   // nocap = NO_CAP 게임(1.5.0 · 타자왕국 2026-10-16 사용자 «다 풀어 상한»): 기기·IP 하루 학교 점수 상한을 걷는다 — 트리거도 지운다(이미 깔린 DB 포함).
   // switchPerDay = SCHOOL_SWITCH_PER_DAY(1.8.0 · 타자왕국 2026-10-19 사용자 «학교 바꾸기 하루 2번»): 기기 하나가 하루에 학교를 바꿀 수 있는 횟수(기본 1).
   //   센 수는 set_day 칸에 «날짜#횟수»로 적는다(스키마 그대로 · 옛 값 «날짜»만 = 1번 쓴 것).
-  constructor({ db, secret, now = () => Date.now(), free = false, nocap = false, switchPerDay = 1, topCache = false }) {
+  constructor({ db, secret, now = () => Date.now(), free = false, nocap = false, switchPerDay = 1, topCache = false, minDevices = 0 }) {
     this.topCache = !!topCache;   // 순위 목록 보관(DO 모드만 켠다 — do.js)
-    this.free = !!free; this.nocap = !!nocap; this.switchPerDay = Math.max(1, Math.min(10, Number(switchPerDay) | 0 || 1));
+    this.free = !!free; this.nocap = !!nocap; this.minDevices = Math.max(0, Math.min(50, Number(minDevices) | 0));   /* 1.35 참가 기기 문턱 — n대 미만 학교는 순위 목록에 안 보인다(작은 학교 아이 특정 막기) */ this.switchPerDay = Math.max(1, Math.min(10, Number(switchPerDay) | 0 || 1));
     if (!secret) throw new Error('QUIZ_KEY 없음 — 봉인 키 없이 묶음을 내면 워커가 바뀔 때마다 채점이 410 이 된다');
     Object.assign(this, { db, now }); this.keyP = packKey(secret); this.ready = null;
   }
@@ -203,6 +205,7 @@ export class Hub {
   async handle(path, body = {}) {
     await this.init();
     const t = this.now(), day = kstDay(t), week = kstWeek(t);
+    if (path === '/wk') return json(await this.wk(t));   // 지난주 점수 낸 학교 · 그중 이번 주에도(계획 2부 A — 학교 단위 숫자 둘)
     if (path === '/top') return json(await this.top(day, week, isDh(body.dh) ? (await this.dev(body.dh))?.school : null));
     const dh = String(body.dh || ''); if (!isDh(dh)) return json({ error: 'dh' }, 400);
     if (path === '/play') {   // 이용권 없이 한 판 — 통계만(1.25)
@@ -281,9 +284,11 @@ export class Hub {
         const pid = await seal(await this.keyP, { dh, k: 'sem', s: qs.map((q) => q.steps.map((st) => st.a)), at: t });
         return json({ pid, sem: true, qs, pass: SEM_PASS, per: T.TIX_PER_PACK });
       }
-      const qs = makeQuestions(seed, { subject, grade, count: T.PACK_Q });
-      const pid = await seal(await this.keyP, { dh, a: qs.map((q) => q.answer), at: t });
-      return json({ pid, qs: qs.map((q) => ({ text: q.text, choices: q.choices })), pass: T.TICKET_PASS_Q, per: T.TIX_PER_PACK });
+      const avoid = Array.isArray(body.avoid) ? body.avoid.slice(-AVOID_MAX).filter((h) => typeof h === 'string' && /^[0-9a-f]{8}$/.test(h)) : null;   // 기기가 최근 본 문항 지문(quiz.js qHash)
+      const isRot = subject === 'rot', nQ = isRot ? ROT_PACK.q : T.PACK_Q, nPass = isRot ? ROT_PACK.pass : T.TICKET_PASS_Q;
+      const qs = makeQuestions(seed, { subject, grade, count: nQ, avoid });
+      const pid = await seal(await this.keyP, { dh, a: qs.map((q) => q.answer), n: nPass, at: t });   // n = 통과 문항 수(묶음에 봉인 — 과목마다 다르다)
+      return json({ pid, qs: qs.map((q) => (q.kind ? { text: q.text, choices: q.choices, kind: q.kind, shape: q.shape } : { text: q.text, choices: q.choices })), pass: nPass, q: nQ, per: T.TIX_PER_PACK });
     }
     if (path === '/grade') {
       // 🔴 pid 는 정규 형식만 — unseal 이 base64url 밖 문자를 버리므로 원문을 키로 쓰면 pid+'!' 로 같은 묶음을 다시 채점할 수 있다(스쿨 스타즈 교차검증)
@@ -296,7 +301,7 @@ export class Hub {
       if (isSem) { const g = gradeSem(P.s, body.answers); right = g.right; correct = g.correct; ticket = g.passed ? T.TIX_PER_PACK : 0; passN = SEM_PASS; }
       else {
         const got = (Array.isArray(body.answers) ? body.answers : []).slice(0, P.a.length).map((x) => (Number.isInteger(x) ? x : -1));
-        right = P.a.map((a, i) => got[i] === a); correct = right.filter(Boolean).length; ticket = correct >= T.TICKET_PASS_Q ? T.TIX_PER_PACK : 0; passN = T.TICKET_PASS_Q;
+        right = P.a.map((a, i) => got[i] === a); correct = right.filter(Boolean).length; passN = Number.isInteger(P.n) && P.n > 0 ? P.n : T.TICKET_PASS_Q; ticket = correct >= passN ? T.TIX_PER_PACK : 0;
       }
       try {
         await this.db.batch([this.ensure(dh), this.db.prepare('INSERT INTO used (pk, dh, c, t, at) VALUES (?, ?, ?, ?, ?)').bind(await tokenKey(pid), dh, correct, ticket, t)]);
@@ -355,7 +360,7 @@ export class Hub {
     const list = async (period, k) => {
       const key = `${period}:${k}`, e = c?.lists.get(key);
       if (e && t - e.at < TOP_TTL_MS && (e.gen === c.gen || t - e.at < TOP_DIRTY_MS)) return e.rows;
-      const rows = (await this.db.prepare(`SELECT code, name, sido, s FROM board WHERE period = ? AND k = ? ORDER BY s DESC, code LIMIT ${RANK_ALL}`).bind(period, k).all()).results
+      const rows = (await (this.minDevices ? this.db.prepare(`SELECT code, name, sido, s FROM board WHERE period = ? AND k = ? AND (SELECT COUNT(*) FROM dev WHERE dev.school = board.code) >= ? ORDER BY s DESC, code LIMIT ${RANK_ALL}`).bind(period, k, this.minDevices) : this.db.prepare(`SELECT code, name, sido, s FROM board WHERE period = ? AND k = ? ORDER BY s DESC, code LIMIT ${RANK_ALL}`).bind(period, k)).all()).results
         .map((r) => ({ code: r.code, name: shortName(r.name), sido: SIDO[r.sido] || '', s: r.s }));
       if (c) { c.lists.set(key, { at: t, gen: c.gen, rows }); if (c.lists.size > 8) c.lists.delete(c.lists.keys().next().value); }
       return rows;
@@ -382,6 +387,12 @@ export class Hub {
   /** 첫 화면 통계 — 모두 «합계 숫자»뿐(기기·학교 하나하나는 안 나간다).
    *  schools = 학교를 정한 기기가 있는 학교 수 · players = 한 판이라도 하거나 문제를 푼 기기 수(계정이 없어 «학생»이 아니라 기기)
    *  today = 오늘(KST) 판을 하거나 문제를 푼 기기 수 · playsToday / plays = 판 수(환불된 판 제외) */
+  async wk(t) {
+    const one = async (q, ...a) => ((await this.db.prepare(q).bind(...a).first())?.n) | 0;
+    const last = kstWeek(t - 7 * 864e5), cur = kstWeek(t);
+    return { wkSchools: await one("SELECT COUNT(*) AS n FROM board WHERE period = 'w' AND k = ?", last),
+      wkBack: await one("SELECT COUNT(*) AS n FROM board a WHERE a.period = 'w' AND a.k = ? AND EXISTS (SELECT 1 FROM board b WHERE b.period = 'w' AND b.k = ? AND b.code = a.code)", last, cur) };
+  }
   async stats() {
     const t = this.now();
     if (this._st && t - this._st.at < STATS_TTL_MS) return this._st.v;

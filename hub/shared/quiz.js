@@ -1,4 +1,5 @@
 import { sciQ } from './sci.js';   // 과학(1.31 · 기체·전기·플라즈마 구 안전)
+import { rotQ, TURN_CHOICES } from './rot.js';   // 도형 돌리기(1.39 · 보기 4개)
 import { createRng } from './rng.js';
 import { WORDS } from './data/words.js';
 // 꿀꺽 행성 quiz.js(2026-10-09)에서 옮겼다 — 경기권 문제 묶음 전용(허브가 출제·채점, 브라우저는 보여주기만).
@@ -10,8 +11,8 @@ import { WORDS } from './data/words.js';
 //    더 나은 셔플이 아니라 «구조»로 균등을 보장한다(SKILL 절대규칙 ⑨ · L-109).
 //    ⚠️ 2장씩 넣은 6장 덱에서 앞 3장만 쓰면 «각 위치 1회»가 되는 확률이 40% 뿐이라
 //       판 단위 균등이 깨진다(교차검증 지적 — 총합만 균등해 게이트는 통과했었다).
-function makePositionDeck(rnd) {
-  const deck = [0, 1, 2];
+function makePositionDeck(rnd, n = 3) {
+  const deck = [...Array(n).keys()];
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]];
   }
@@ -74,8 +75,16 @@ function mathQ(rnd, grade) {
   }
   text = text.replace(/\s+$/, '');
   const A = String(ans);
-  const ws = [...new Set(wrongs.map(String))].filter((w) => w !== A && !/^-|NaN|Infinity|^0$|^0\/|\/0$/.test(w));
-  for (let k = 1; ws.length < 2; k++) { const w = /^\d+$/.test(A) ? String(Number(A) + k + 1) : `${A}`; if (w !== A && !ws.includes(w)) ws.push(w); else break; }
+  // 🔴 보기는 «값»이 달라야 한다(1.38 · 2026-12-10 풀기 퍼즐 봇 실측 — 3/9 + 1/9 의 오답 «4/18»·«2/9» 가 같은 값, check-question-variety V3)
+  //    약분 안 한 오답(분모끼리 더하기 실수)은 일부러 그대로 두되, 정답·다른 보기와 값이 같으면 뺀다.
+  const val = (w) => { const m = /^(\d+)\/(\d+)$/.exec(w); if (m) return +(m[1] / m[2]).toFixed(9); const p = /^(\d+(?:\.\d+)?)%$/.exec(w); if (p) return 'p' + +p[1]; return /^\d+(\.\d+)?$/.test(w) ? +(+w).toFixed(9) : w; };
+  const seenV = new Set([val(A)]), ws = [];
+  for (const w of wrongs.map(String)) { if (w === A || /^-|NaN|Infinity|^0$|^0\/|\/0$/.test(w) || seenV.has(val(w))) continue; seenV.add(val(w)); ws.push(w); }
+  for (let k = 1; ws.length < 2 && k < 30; k++) {
+    const fm = /^(\d+)\/(\d+)$/.exec(A), w = /^\d+$/.test(A) ? String(Number(A) + k + 1) : fm ? `${+fm[1] + k}/${fm[2]}` : null;
+    if (w == null) break;
+    if (!seenV.has(val(w))) { seenV.add(val(w)); ws.push(w); }
+  }
   // 3지선다(정답 위치 덱 0·1·2) — 오답 후보를 섞어 둘
   for (let i = ws.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ws[i], ws[j]] = [ws[j], ws[i]]; }
   return { text, answer: A, wrong: ws.slice(0, 2) };
@@ -224,26 +233,38 @@ function musicQ(rnd, grade) {
 // 🔴 count 기본값을 숫자로 적으면 QUIZ_AT 을 늘렸을 때 «호출부 N 곳 중 M 곳만» 갱신된다.
 //    (실제로 QUIZ_AT 을 3→6 으로 늘리자 서버·프로브·테스트가 3문항만 만들어 4~6번 카드가
 //     빈 문항이 될 뻔했다.) 개수의 진실원은 QUIZ_AT 하나다.
-export function makeQuestions(seed, { subject = 'math', grade = 2, count = 5 } = {}) {
+// 문항 글의 짧은 지문(FNV-1a 32비트 · 8자리 16진) — 기기가 «최근 본 문항»을 이 꼴로만 보낸다(글 원문·개인정보 아님)
+export const qHash = (text) => { let h = 0x811c9dc5; const s = String(text); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
+export const AVOID_MAX = 60;
+// avoid = 기기가 최근 본 문항 지문(1.38 · 2026-12-10 풀기 퍼즐 GDD «같은 문항 되풀이 ≤ 5%» — 묶음마다 새 씨앗이라 서버만으로는
+//   앞 묶음을 몰라 50문항 안 되풀이가 수학 5~21%·음악 26~60% 였다). 서버 저장·읽기 0: 묶음 정답은 낼 때 봉인되니 다시 만들 일이 없다.
+const rotAns = (q) => (q.kind === 'turn' ? 't' + (q.taps ?? q.answer) : q.kind === 'fixed' ? q.choices[q.answer] : q.choices ? q.choices[q.answer] : q.answer);   // 나간 문항(choices) · 갓 뽑은 문항(wrong/answer) 둘 다
+export function makeQuestions(seed, { subject = 'math', grade = 2, count = 5, avoid = null } = {}) {
   grade = Math.max(1, Math.min(6, Math.round(Number(grade) || 2)));   // 3.5 같은 값이 오면 WORDS[3.5] 로 죽는다
   count = Math.max(1, Math.min(8, count | 0));
   // 🔴 정답 «위치»가 시드만으로 정해지면, 문항을 하나도 모르는 사람이 위치만 재현해
   //    전부 맞힐 수 있다 — 서버가 «직접 채점»해도 소용이 없다(실측: eng/5 답을 math/2 로
   //    채점해도 6/6 이 나왔다). 과목·학년을 스트림에 섞어 판마다 위치가 달라지게 한다.
-  const salt = (0x51A7 * 0x9E3779B1) ^ (grade * 0x85EBCA6B) ^ (subject === 'eng' ? 0xC2B2AE35 : subject === 'music' ? 0x165667B1 : subject === 'sci' ? 0x5C1E5C1E : 0x27D4EB2F);
+  const salt = (0x51A7 * 0x9E3779B1) ^ (grade * 0x85EBCA6B) ^ (subject === 'eng' ? 0xC2B2AE35 : subject === 'music' ? 0x165667B1 : subject === 'sci' ? 0x5C1E5C1E : subject === 'rot' ? 0x7A3C0F11 : 0x27D4EB2F);
   const R = createRng((seed ^ salt) >>> 0), rnd = R.next;
-  const deck = makePositionDeck(rnd);
+  const deck = makePositionDeck(rnd, subject === 'rot' ? 4 : 3);
   const out = [], seen = new Set();
-  const gen = () => (subject === 'eng' ? engQ(rnd, grade) : subject === 'music' ? musicQ(rnd, grade) : subject === 'sci' ? sciQ(rnd, grade) : mathQ(rnd, grade));
+  const old = new Set(Array.isArray(avoid) ? avoid.slice(-AVOID_MAX) : []);
+  const gen = () => (subject === 'rot' ? rotQ(rnd, grade) : subject === 'eng' ? engQ(rnd, grade) : subject === 'music' ? musicQ(rnd, grade) : subject === 'sci' ? sciQ(rnd, grade) : mathQ(rnd, grade));
   for (let i = 0; i < count; i++) {
     // 같은 문항은 다시 뽑는다(같은 시드 = 같은 결과는 그대로) — 음악 3학년 5문제에 «3/4박자…»가 세 번 나왔다(2026-10-14)
     let q = gen();
     for (let k = 0; k < 24 && seen.has(q.text); k++) q = gen();
+    // 도형 돌리기: 앞 문항과 정답 값이 같아도 다시(톡 수 0~3 이 4번 내리 같아 check-question-variety V6 빨강 — 묶음 경계를 넘어도 최대 2연속)
+    const sameAns = (x) => subject === 'rot' && out.length > 0 && rotAns(x) === rotAns(out[out.length - 1]);
+    for (let k = 0; k < 80 && ((old.size && old.has(qHash(q.text))) || seen.has(q.text) || sameAns(q)); k++) q = gen();   /* 작은 문항 공간(1학년 셈)은 80번 안에 못 피하면 그대로 낸다 */
     seen.add(q.text);
+    if (q.kind === 'turn') { out.push({ text: q.text, choices: [...TURN_CHOICES], answer: q.taps, subject, grade, kind: 'turn', shape: q.shape }); continue; }   // 답 = 시계 방향 톡 수(0~3 고르게)
+    if (q.kind === 'fixed') { out.push({ text: q.text, choices: [...q.choices], answer: q.answer, subject, grade, kind: 'pick' }); continue; }   // 90°/180°… 차례가 뜻인 보기
     const pos = deck[i % deck.length];
     const choices = [...q.wrong];
     choices.splice(pos, 0, q.answer);
-    out.push({ text: q.text, choices, answer: pos, subject, grade });
+    out.push(q.kind ? { text: q.text, choices, answer: pos, subject, grade, kind: 'pick' } : { text: q.text, choices, answer: pos, subject, grade });
   }
   return out;
 }

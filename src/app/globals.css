@@ -100,6 +100,11 @@
   * {
     border-color: var(--border);
   }
+  html,
+  body {
+    /* B21 — 폰에서 화면을 아래로 끌면 당겨서 새로고침으로 판이 새로 시작된다 */
+    overscroll-behavior: none;
+  }
   body {
     background-color: var(--background);
     color: var(--foreground);

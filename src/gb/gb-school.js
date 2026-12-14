@@ -39,7 +39,7 @@ const free = () => !!(opt.freePlay || hubState.free);
 const freeQz = () => free();   // 문제 창 함수 안에는 같은 이름의 지역 변수가 있다
 const isSem = () => opt.quizStyle === 'sem';
 const ROT_HINT = { q: 3, pass: 2 };   // 허브 rot.js ROT_PACK 과 같게(시험 quiz-rot.test.mjs) — 보기 4개라 3문제 중 2개
-const subjList = () => [...(opt.quizSubject === 'rot' ? [['rot', '도형 돌리기']] : []), ...(opt.quizSubject === 'sci' ? [['sci', '과학']] : []), ['math', '수학'], ['eng', '영어'], ['music', '음악']];
+const subjList = () => [...(opt.quizSubject === 'rot' ? [['rot', '도형 돌리기']] : []), ...(['sci', 'phy', 'body'].includes(opt.quizSubject) ? [[opt.quizSubject, '과학']] : []), ['math', '수학'], ['eng', '영어'], ['music', '음악']];
 const SEM_HINT = { q: 3, pass: 2 };   // 허브 sempack.js SEM_Q·SEM_PASS 와 같게(시험 sem-pack.test.mjs)
 
 /* ── 공용 층 ─────────────────────────────────────────────── */
@@ -109,12 +109,16 @@ function paintRank() {
     : mine ? `<span class="gb-mine">${esc(shortSchool(hubState.school.name))} <b>${mine.rank}위</b>${mine.gap ? ` · 위 학교까지 ${mine.gap}점` : ' · 1등!'}</span>`
       : `<span class="gb-mine">${esc(shortSchool(hubState.school.name))} — 첫 점수를 올려요!</span>`;
   rankEl.dataset.gbV = '1.5'; rankEl.dataset.gbN = String(rows.length); rankEl.dataset.gbTier = '1';   // B18 표지(개인 티어 배지 · 1.30)   // 게이트 B11 이 «통계 줄·더보기»를 판정할 표지
-  rankEl.innerHTML = `
+  const html = `
     <div class="gb-rank-head"><b>${gbIcon('trophy')} 학교 순위</b><small>${period}</small>${tierPillHTML()}${free() ? '' : `<span class="gb-tix" title="이용권">${gbIcon('ticket')} ${hubState.online === false ? '–' : hubState.tix}</span>`}</div>
     ${stats}
     <ol class="gb-rank-list">${body}</ol>
     ${rows.length > 5 ? `<button class="gb-link gb-more" data-gb-act="more">전체 순위 보기 · ${rows.length.toLocaleString('ko-KR')}개 학교</button>` : ''}
     <div class="gb-rank-foot">${me}${free() ? '' : `<button class="gb-link" data-gb-act="quiz">${gbIcon('ticket')} 문제 풀고 이용권</button>`}</div>`;
+  /* 그릴 것이 그대로면 갈아 끼우지 않는다(1.42.1 · 2026-12-11 타자왕국·셈왕국 «처음 들어갈 때 렉» — 첫 화면 0.6초 안에 같은 카드를 세 번 새로 끼워
+     머리줄 맞추기(강제 배치)를 세 번 했다). 게임이 카드를 지웠으면 머리줄 알약이 없으니 다시 그린다 */
+  if (rankEl._gbHtml === html && rankEl.querySelector(':scope > .gb-rank-head > [data-gb="tier"]')) return;
+  rankEl._gbHtml = html; rankEl.innerHTML = html;
   bindTierPill(rankEl);
   rankEl.querySelector('[data-gb-act="school"]')?.addEventListener('click', () => openSchool(() => hide())   /* 순위는 저장 직후 한 번 이미 다시 받는다 — 여기서 또 부르면 /schools 두 번(1.12.0) */);
   rankEl.querySelector('[data-gb-act="quiz"]')?.addEventListener('click', () => openQuiz(null));
@@ -303,7 +307,7 @@ function renderQuiz() {
     <div class="gb-quiz" data-gb="quiz">
       ${quizRoom ? `<div class="gb-qroom" data-gb="qroom" role="status"><span data-qroom-text></span><button class="gb-btn" data-qroom-start hidden></button></div>` : ''}
       ${semOn ? '' : `<h2>${gbIcon('ticket')} ${freeQz() ? `문제 풀고 시작하기` : `${isSem() ? '셈 풀고' : '문제 풀고'} 이용권 받기`}</h2>`}
-      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · 1장에 한 ${opt.playWord} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint">${pref.s === 'rot' ? ROT_HINT.q : hubState.q}문제 중 <b>${pref.s === 'rot' ? ROT_HINT.pass : hubState.pass}개</b> 맞히면 ${freeQz() ? '<b>시작</b>!' : `<b>이용권 ${hubState.per}장</b> · ${opt.playWord} 한 판 = 이용권 1장 · 지금 <b>${hubState.tix}장</b>`}</p>`}
+      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · 1장에 한 ${opt.playWord} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint">${pref.s === 'rot' ? ROT_HINT.q : hubState.q}문제 중 <b>${pref.s === 'rot' ? ROT_HINT.pass : hubState.pass}개</b> 맞히면 ${freeQz() ? '<b>시작</b>!' : `<b>이용권 ${hubState.per}장</b> · ${opt.playWord === '판' ? '한 판' : `${opt.playWord} 한 판`} = 이용권 1장 · 지금 <b>${hubState.tix}장</b>`}</p>`}
       ${qz.pack || (semPicked() && !qz.pickGrade) ? '' : `<div class="gb-opts">
         ${isSem() ? '' : `<div class="gb-seg">${subjList().map(([v, t]) => `<button class="gb-pill ${pref.s === v ? 'on' : ''}" data-subj="${v}">${t}</button>`).join('')}</div>`}
         <div class="gb-seg">${grades.join('')}</div></div>`}
@@ -451,9 +455,10 @@ async function gateOnce(go, kind) {
   if (hubState.online === false) { go(null); return; }
   if (!hubState.school && !hubLoad().noSchool) {
     /* 🎮 학교는 판을 해 본 뒤에(1.27 · 2026-11-13 눈보라 마을 플레이 기록: 첫 화면에서 나간 방문이 1위 15/36 — 첫 «시작»에 학교 창이 먼저 떴다).
-     *  configureSchool({ schoolAfter: n }) — 학교를 안 고른 기기는 처음 n판을 학교 창 없이 연다(점수 없는 연습판 · 그날 첫 판 무료 규칙 그대로). 기본 0 = 예전대로. */
+     *  configureSchool({ schoolAfter: n }) — 학교를 안 고른 기기는 처음 n판을 학교 창 없이 연다(점수 없는 연습판 · 그날 첫 판 무료 규칙 그대로).
+     *  기본 1(1.43 · 2026-12-14 포털 실측: 킹수학 상위작은 1~2번 눌러 바로 놀고, 우리 게임 91개 중 74개가 첫 «시작»에 학교 창 — 0 을 적어야 예전대로). */
     const early = hubLoad().schoolEarly || 0;
-    if ((opt.schoolAfter || 0) > early) hubSave({ schoolEarly: early + 1 });
+    if ((opt.schoolAfter ?? 1) > early) hubSave({ schoolEarly: early + 1 });
     else { openSchool(() => gbGate(go, { kind })); return; }
   }
   // 문제 화면의 «그냥 하기»(free=true)면 이번 판만 점수 없이 바로 시작

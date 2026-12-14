@@ -62,7 +62,7 @@ export function showRoomLock(what = '친구랑 방 만들어 하기') {
   li('친구랑 같이 하는 방은 선행쌤을 한 번 거쳐 온 기기에서 열려요.');
   li('아래 단추를 누르면 선행쌤에 잠깐 들렀다가 이 게임으로 바로 돌아와요.');
   li('기기마다 한 번만 하면 돼요. 그다음부터는 어디서 들어와도 계속 열려요.');
-  const door = mk('a', 'display:block;background:linear-gradient(90deg,#6c5ce7,#00b894);color:#fff;text-decoration:none;font-weight:800;padding:13px;border-radius:12px', '선행쌤 들렀다 오기');
+  const door = mk('a', 'display:block;background:linear-gradient(90deg,#5b4bd6,#047857);color:#fff;text-decoration:none;font-weight:800;padding:13px;border-radius:12px', '선행쌤 들렀다 오기');
   door.dataset.gb = 'ssam-door';
   door.target = '_top';
   door.href = ssamDoorUrl();
@@ -117,7 +117,7 @@ function buildNotice(d, passed) {
   if (!passed) {
     const a = d.createElement('a');
     a.dataset.gb = 'ssam-door'; a.target = '_top'; a.href = ssamDoorUrl();
-    a.style.cssText = 'display:inline-flex;align-items:center;margin-top:7px;background:linear-gradient(90deg,#6c5ce7,#00b894);color:#fff;text-decoration:none;font-weight:800;font-size:14px;padding:0 16px;border-radius:10px;min-height:44px';   /* 누름 자리 44px(B5) — 36px 였다(2026-11-13 초성 번개 배포본) */
+    a.style.cssText = 'display:inline-flex;align-items:center;margin-top:7px;background:linear-gradient(90deg,#5b4bd6,#047857);color:#fff;text-decoration:none;font-weight:800;font-size:14px;padding:0 16px;border-radius:10px;min-height:44px';   /* 누름 자리 44px(B5) — 36px 였다(2026-11-13 초성 번개 배포본) */
     a.textContent = '선행쌤 들렀다 오기';
     box.append(a);
   }
@@ -137,7 +137,9 @@ export function mountMultiNotice(root = document) {
     /* 주 단추 바로 뒤의 재방문 «반김 카드»는 건너뛴다 — 안내판이 그 사이에 끼면 작은 폰·PC 첫 화면 밖으로 밀린다(2026-11-13 넉자 정령 · SN-8) */
     let at = play; while (at.nextElementSibling && at.nextElementSibling.matches('[data-ret="comeback"]')) at = at.nextElementSibling;
     const nx = at.nextElementSibling;
-    const shown = play.getClientRects().length > 0 && getComputedStyle(play).visibility !== 'hidden';
+    /* «숨음» = 주 단추 «자신»이 숨을 때만(hidden·display:none·visibility). 화면(조상)째 숨은 건 안내판도 같이 숨으니 건드리지 않는다 —
+       조상 숨김까지 셌더니 화면이 다시 보인 뒤 250 ms 늦게 안내판이 끼어 옆 단추를 밀었다(1.42.8 · 2026-12-14 스쿨스타즈 «연습» 89px · SN-10) */
+    const cs = getComputedStyle(play), shown = !play.hidden && cs.display !== 'none' && cs.visibility !== 'hidden';
     if (nx && nx.classList.contains(NOTE)) {
       if (nx.dataset.gbNotice === (passed ? 'open' : 'locked')) { if (nx.hidden === shown) nx.hidden = !shown; n++; break; }
       nx.remove();

@@ -124,7 +124,7 @@ export async function spendTicket(ref, kind = 'play') {
 export async function putGhost(k, best, nick, data) { if (hubState.online === false) return null; try { return await hubCall('ghost', { k, best, nick, data }); } catch { return null; } }
 /** 👻 도전 상대 — 우리 학교 오늘 이 모드 { list:[{ tag:'top'|'near'|'below', nick, best, data }] } · 판 시작 화면에서 한 번 */
 export async function getGhosts(k, mine = 0) { if (hubState.online === false) return { list: [] }; try { return await hubCall('ghosts', { k, mine }); } catch { return { list: [] }; } }
-export function countPlay() { if (hubState.online === false) return; void hubCall('play', {}).catch(() => {}); }
+export function countPlay() { if (hubState.online === false) return; if (typeof navigator !== 'undefined' && navigator.webdriver) return; /* 자동 시험 브라우저는 안 센다 — 시험마다 새 기기로 쌓였다(블록누리 2026-12-09) */ void hubCall('play', {}).catch(() => {}); }
 export async function refundTicket(ref) {
   for (let i = 0; i < 2; i++) {   // spend·result 와 같이 같은 ref 로 한 번 더(서버 멱등)
     try { const j = await hubCall('refund', { ref }); if (typeof j.tix === 'number') { hubState.tix = j.tix; hubEmit(); } return j; }

@@ -21,3 +21,5 @@ export function reportResult(ref: string, cleared: boolean): Promise<any>;
 export interface GhostRow { tag: 'top' | 'near' | 'below'; nick: string; best: number; data: string }
 export function putGhost(k: string, best: number, nick: string, data: string): Promise<{ ok?: boolean; saved?: boolean; why?: string; error?: string } | null>;
 export function getGhosts(k: string, mine?: number): Promise<{ list: GhostRow[]; why?: string }>;
+/** «오늘 판» 한 번 — 시험 브라우저(webdriver)는 안 보낸다 */
+export function countPlay(): void;

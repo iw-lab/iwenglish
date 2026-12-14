@@ -6,10 +6,11 @@
 :where(:root) {   /* 우선도 0 — 게임의 :root 덮기가 CSS 싣는 순서와 상관없이 이긴다(2026-12-02 · tests/ui-token-order.test.mjs) */
   --gb-bg: #0f1729;
   --gb-panel: rgba(255, 255, 255, 0.055);
+  --gb-modal: #161d2b;   /* 창 카드 바탕 — 불투명(뒤 첫 화면이 비치면 글씨가 겹친다 · tests/modal-opaque.test.mjs) */
   --gb-panel-2: rgba(255, 255, 255, 0.09);
   --gb-line: rgba(255, 255, 255, 0.1);
   --gb-text: #eaf1ff;
-  --gb-dim: rgba(234, 241, 255, 0.6);
+  --gb-dim: rgba(234, 241, 255, 0.84);   /* 0.6 은 어두운 판 위 작은 글씨 3.5:1 — 4.5:1 못 넘음(2026-12-13 text-contrast-live) */
   --gb-accent: #8fe3c0;
   --gb-accent-ink: #062419;
   --gb-gold: #ffd166;
@@ -36,7 +37,8 @@
 .gb-sub > button.done { color: var(--gb-accent); border-color: color-mix(in srgb, var(--gb-accent) 50%, transparent); }
 
 /* ── 학교 순위 카드(첫 화면 맨 위 · 접지 않음) ── */
-.gb-rank { background: var(--gb-panel); border: 1.5px solid color-mix(in srgb, var(--gb-gold) 55%, transparent); border-radius: var(--gb-radius);
+/* 반투명 판만 깔면 밝은 뒷그림이 비쳐 «학교 순위»·통계·«우리 학교 정하기»가 3.3~4.4:1(2026-12-13 text-contrast-live) → 바탕색 짙은 밑판을 한 겹 */
+.gb-rank { background: linear-gradient(var(--gb-panel), var(--gb-panel)), color-mix(in srgb, var(--gb-bg) 84%, transparent); border: 1.5px solid color-mix(in srgb, var(--gb-gold) 55%, transparent); border-radius: var(--gb-radius);
   padding: 10px 14px 8px; text-align: left; font-family: var(--gb-font); color: var(--gb-text); }
 .gb-rank-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .gb-rank-head b { font-size: 15px; color: var(--gb-gold); }
@@ -179,10 +181,10 @@
 /* 첫 화면 맨 아래 선행쌤 링크(1.14.0) — 누르는 곳 ≥44px · 글자 ≥12px */
 .gb-site { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 10px 0 6px; padding: 10px 14px;
   box-sizing: border-box; flex-shrink: 0; border-radius: 16px; text-decoration: none; color: #fff; font: 500 13px var(--gb-font);
-  background: linear-gradient(110deg, #6d28d9, #db2777, #f97316, #db2777, #6d28d9); background-size: 300% 100%;
+  background: linear-gradient(110deg, #5b21b6, #be185d, #c2410c, #be185d, #5b21b6);   /* 흰 글씨 4.5:1+ — 주황 #f97316 위 흰 글씨가 2.8:1 이었다(2026-12-13 text-contrast-live) */ background-size: 300% 100%;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35) inset, 0 8px 24px rgba(219, 39, 119, 0.45); animation: gb-site-flow 7s linear infinite; }
 .gb-site::after { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%); transform: translateX(-120%); animation: gb-site-shine 3.2s ease-in-out infinite; }
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%); transform: translateX(-120%); animation: gb-site-shine 3.2s ease-in-out infinite; }
 .gb-site-ic { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px;
   background: rgba(255, 255, 255, 0.22); animation: gb-site-pop 1.6s ease-in-out infinite; }
 .gb-site-ic .gb-ic { width: 24px; height: 24px; }
@@ -207,7 +209,7 @@
 
 /* 별명 만들기(gb-nick.js · 2026-11-04) — 아이가 꾸밈말·동물을 골라 만든다. 자유 입력 0 */
 .gb-nick-back { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
-.gb-nick-card { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px; border-radius: 18px; background: var(--gb-panel, #1b2333); color: var(--gb-text, #fff); display: grid; gap: 10px; }
+.gb-nick-card { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px; border-radius: 18px; background: var(--gb-modal, #161d2b); color: var(--gb-text, #fff); display: grid; gap: 10px; }
 .gb-nick-title { margin: 0; font-size: 20px; }
 .gb-nick { display: grid; gap: 8px; }
 .gb-nick-out { font-size: 24px; font-weight: 800; text-align: center; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--gb-accent) 18%, transparent); color: var(--gb-text, #fff); }
@@ -259,7 +261,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .gb-tapcue svg { width: 18px; height: 18px; }
 .gb-pick { position: relative; overflow: hidden; border: 2px solid #ffc83d; background: linear-gradient(135deg, var(--gb-panel), rgba(255, 200, 61, 0.16));
   box-shadow: 0 0 0 0 rgba(255, 200, 61, 0.55); animation: gbPickIn 0.35s ease-out both, gbPickGlow 1.6s ease-in-out 0.35s infinite; animation-delay: calc(var(--gb-i, 0) * 40ms), calc(0.35s + var(--gb-i, 0) * 120ms); }
-.gb-pick::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+.gb-pick::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
   transform: translateX(-120%); animation: gbPickShine 2.2s ease-in-out infinite; animation-delay: calc(var(--gb-i, 0) * 150ms); pointer-events: none; }
 .gb-pick:hover, .gb-pick:focus-visible { transform: scale(1.02); border-color: #fff1a8; }
 .gb-pick.hot { border-width: 3px; padding-right: 76px; }
@@ -285,3 +287,35 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .gb-turn-shape .gb-shape { width: min(46vw, 190px); height: min(46vw, 190px); transition: transform 0.22s ease-out; }
 .gb-turn-n { margin: 0; font-weight: 700; color: var(--gb-sub, var(--gb-text)); }
 .gb-review .gb-shape { width: 1.8em; height: 1.8em; }
+
+/* 방 들어가기·칠판 화면(gb-join.js · 1.43) — 킹수학 상위 멀티 게임 첫 화면 꼴(portal-benchmark §4). 숫자판 단추 56px 이상 · 칠판 QR 은 화면 짧은 변의 절반 */
+.gb-join { width: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; font-family: var(--gb-font); color: var(--gb-text); }
+.gb-join-title { margin: 0; text-align: center; font-size: clamp(22px, 5vw, 32px); }
+.gb-join-counts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.gb-join-count { min-width: 64px; min-height: 48px; border-radius: 999px; border: 1.5px solid var(--gb-line); background: var(--gb-panel); color: var(--gb-text); font: 800 16px var(--gb-font); cursor: pointer; }
+.gb-join-count[aria-checked="true"] { background: var(--gb-accent); color: var(--gb-accent-ink); border-color: var(--gb-accent); }
+.gb-join-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.gb-join-big { border: 0; border-radius: var(--gb-radius); min-height: 60px; font: 800 20px var(--gb-font); cursor: pointer; background: var(--gb-accent); color: var(--gb-accent-ink); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25); }
+.gb-join-big:disabled { opacity: 0.55; cursor: default; }
+.gb-join-solo { background: var(--gb-panel-2); color: var(--gb-text); border: 1.5px solid var(--gb-line); }
+.gb-join-code { display: flex; flex-direction: column; gap: 8px; background: var(--gb-panel); border: 1px solid var(--gb-line); border-radius: var(--gb-radius); padding: 12px; }
+.gb-join-label { font-weight: 800; color: var(--gb-dim); }
+.gb-join-in { font: 800 32px var(--gb-font); letter-spacing: 0.3em; text-align: center; min-height: 56px; border-radius: 12px; border: 1.5px solid var(--gb-line); background: var(--gb-bg); color: var(--gb-text); width: 100%; box-sizing: border-box; }
+.gb-join-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gb-join-pad > button { min-height: 56px; border-radius: 12px; border: 1px solid var(--gb-line); background: var(--gb-panel-2); color: var(--gb-text); font: 800 24px var(--gb-font); cursor: pointer; touch-action: manipulation; }
+.gb-join-pad > button[data-k="del"] { font-size: 16px; }
+.gb-join-pad > .gb-join-go { background: var(--gb-accent); color: var(--gb-accent-ink); font-size: 17px; }
+.gb-join-pad > .gb-join-go:disabled { opacity: 0.45; cursor: default; }
+.gb-join-err { margin: 0; color: var(--gb-danger); font-weight: 700; text-align: center; }
+.gb-board { width: 100%; min-height: 100vh; box-sizing: border-box; padding: 3vmin; display: flex; gap: 4vmin; align-items: center; justify-content: center; font-family: var(--gb-font); color: var(--gb-text); }
+.gb-board-qr { flex: 0 0 auto; width: min(56vmin, 46vw); aspect-ratio: 1; background: #fff; border-radius: 16px; padding: 1.5vmin; box-sizing: border-box; }
+.gb-board-qr .gb-qr { width: 100%; height: 100%; display: block; }
+.gb-board-side { display: flex; flex-direction: column; gap: 1.2vmin; min-width: 0; max-width: 46vw; }
+.gb-board-lead { margin: 0; font-size: clamp(18px, 3vmin, 34px); color: var(--gb-dim); }
+.gb-board-code { margin: 0; font: 900 clamp(64px, 14vmin, 180px)/1 var(--gb-font); letter-spacing: 0.06em; color: var(--gb-gold); font-variant-numeric: tabular-nums; }
+.gb-board-url { margin: 0; font-size: clamp(16px, 2.4vmin, 28px); color: var(--gb-dim); overflow-wrap: anywhere; }
+.gb-board-n { margin: 0; font-size: clamp(20px, 3.4vmin, 40px); }
+.gb-board-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow: auto; }
+.gb-board-list li { padding: 6px 12px; border-radius: 999px; background: var(--gb-panel-2); font-size: clamp(16px, 2.4vmin, 26px); font-weight: 700; }
+.gb-board-start { min-height: 72px; font-size: clamp(22px, 3.6vmin, 40px); }
+@media (max-aspect-ratio: 1/1) { .gb-board { flex-direction: column; } .gb-board-qr { width: min(80vw, 56vh); } .gb-board-side { max-width: 92vw; align-items: center; text-align: center; } }

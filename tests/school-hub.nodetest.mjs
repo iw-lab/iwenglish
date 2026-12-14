@@ -204,10 +204,62 @@ test('HB-SCI 과학 과목(1.31) — 범주별 40문항·학년 맞춤·보기·
   assert.ok(p.qs.every((q) => SCI.some((x) => x.q === q.text)), '과학을 골랐는데 다른 과목 문제: ' + p.qs.map((q) => q.text).join(' / '));
 });
 
+test('HB-PHY 과학 ② «힘·물·공기»(1.41) — 학년 맞춤·엉뚱한 문항 0·보기·정답 위치·최장 보기·되풀이·허브 출제 경로', async () => {
+  const { makeQuestions, qHash, AVOID_MAX } = await import('../hub/shared/quiz.js');
+  const { PHY, phyCount } = await import('../hub/shared/phy.js');
+  assert.equal(new Set(PHY.map((x) => x.q)).size, PHY.filter((x) => x.q !== '기체에 대한 설명으로 알맞은 것은?').length + 1, '질문 글이 겹친다');
+  for (const [g, min] of [[3, 55], [4, 60], [5, 35], [6, 24]]) assert.ok(phyCount((x) => x.g === g) >= min, `${g}학년 문항 ${phyCount((x) => x.g === g)} < ${min}`);
+  for (const x of PHY) { const as = [].concat(x.a); assert.ok(x.w.length >= 3 && new Set([...as, ...x.w]).size === as.length + x.w.length, '정답·오답이 겹친다: ' + x.q); }
+  const gOf = new Map(PHY.map((x) => [x.q, x.g])), pos = [0, 0, 0], worst = []; let longest = 0, n = 0;
+  for (const grade of [1, 2, 3, 4, 5, 6]) {
+    const top = Math.max(3, grade), low = Math.max(3, top - 1); let lg = 0, m = 0;
+    for (let seed = 1; seed <= 400; seed++) for (const q of makeQuestions(seed * 104729 + grade, { subject: 'phy', grade, count: 5 })) {
+      assert.equal(new Set(q.choices).size, 3, '보기 중복: ' + JSON.stringify(q));
+      assert.ok(!/플라즈마|전극|방전|undefined|NaN|-\d/.test(q.text + q.choices.join(' ')), '엉뚱한 문항: ' + JSON.stringify(q));
+      if (gOf.has(q.text)) assert.ok(gOf.get(q.text) >= low && gOf.get(q.text) <= top, `${grade}학년에 ${gOf.get(q.text)}학년 문항: ${q.text}`);
+      pos[q.answer]++; n++; m++;
+      const L = q.choices.map((c) => [...c].length), mx = Math.max(...L); if (L[q.answer] === mx && L.filter((x) => x === mx).length === 1) { longest++; lg++; }
+    }
+    worst.push([grade, lg / m]);
+    // 한 아이가 내리 10묶음(50문항) — 최근 본 문항을 보내면 되풀이 ≤5%
+    let rep = 0, tot = 0;
+    for (let kid = 0; kid < 12; kid++) { let av = []; const seen = new Set(); for (let k = 0; k < 10; k++) for (const q of makeQuestions(kid * 7919 + k * 104729 + grade, { subject: 'phy', grade, count: 5, avoid: av.slice() })) { tot++; if (seen.has(q.text)) rep++; seen.add(q.text); av = [...av, qHash(q.text)].slice(-AVOID_MAX); } }
+    assert.ok(rep / tot <= 0.05, `${grade}학년 50문항 안 되풀이 ${(rep / tot * 100).toFixed(1)}% > 5%`);
+  }
+  for (const c of pos) assert.ok(Math.abs(c / n - 1 / 3) < 0.03, '정답 위치 쏠림: ' + pos);
+  for (const [g, r] of worst) assert.ok(r <= 0.45, `${g}학년 정답이 가장 긴 보기 ${(r * 100).toFixed(0)}% > 45%`);
+  const { dh, call } = await mk();
+  const p = await call('/pack', { dh, subject: 'phy', grade: 3 });
+  assert.ok(p.qs.every((q) => gOf.has(q.text) || /저울/.test(q.text)), '과학을 골랐는데 다른 과목 문제: ' + p.qs.map((q) => q.text).join(' / '));
+});
+
+test('HB-BODY 과학 ③ «우리 몸»(1.42) — 낮은 학년에 단원 문항 0·보기·정답 위치·최장 보기·되풀이·금지 낱말·허브 출제 경로', async () => {
+  const { makeQuestions, qHash, AVOID_MAX } = await import('../hub/shared/quiz.js');
+  const { BODY, bodyCount } = await import('../hub/shared/body.js');
+  assert.equal(new Set(BODY.map((x) => x.q)).size, BODY.length, '질문 글이 겹친다');
+  assert.ok(bodyCount('low') >= 58 && bodyCount('unit') >= 70, `문항 수 ${bodyCount('low')}·${bodyCount('unit')}`);
+  for (const x of BODY) { const as = [].concat(x.a); assert.ok(x.w.length >= 3 && new Set([...as, ...x.w]).size === as.length + x.w.length, '정답·오답이 겹친다: ' + x.q); assert.ok(!/소장|대장|신장|요관|플라즈마/.test(x.q + as + x.w), '교과서 밖 말: ' + x.q); }
+  const gOf = new Map(BODY.map((x) => [x.q, x.g])), pos = [0, 0, 0]; let n = 0;
+  for (const grade of [1, 2, 3, 4, 5, 6]) {
+    const want = grade >= 5 ? 'unit' : 'low'; let lg = 0, m = 0;
+    for (let seed = 1; seed <= 400; seed++) for (const q of makeQuestions(seed * 104729 + grade, { subject: 'body', grade, count: 5 })) {
+      assert.equal(new Set(q.choices).size, 3, '보기 중복: ' + JSON.stringify(q)); assert.equal(gOf.get(q.text), want, `${grade}학년에 엉뚱한 문항: ${q.text}`);
+      pos[q.answer]++; n++; m++; const L = q.choices.map((c) => [...c].length), mx = Math.max(...L); if (L[q.answer] === mx && L.filter((x) => x === mx).length === 1) lg++;
+    }
+    assert.ok(lg / m <= 0.45, `${grade}학년 정답이 가장 긴 보기 ${(lg / m * 100).toFixed(0)}% > 45%`);
+    let rep = 0, tot = 0;
+    for (let kid = 0; kid < 12; kid++) { let av = []; const seen = new Set(); for (let k = 0; k < 10; k++) for (const q of makeQuestions(kid * 7919 + k * 104729 + grade, { subject: 'body', grade, count: 5, avoid: av.slice() })) { tot++; if (seen.has(q.text)) rep++; seen.add(q.text); av = [...av, qHash(q.text)].slice(-AVOID_MAX); } }
+    assert.ok(rep / tot <= 0.05, `${grade}학년 50문항 안 되풀이 ${(rep / tot * 100).toFixed(1)}% > 5%`);
+  }
+  for (const c of pos) assert.ok(Math.abs(c / n - 1 / 3) < 0.03, '정답 위치 쏠림: ' + pos);
+  const { dh, call } = await mk(), p = await call('/pack', { dh, subject: 'body', grade: 5 });
+  assert.ok(p.qs.every((q) => gOf.get(q.text) === 'unit'), '우리 몸을 골랐는데 다른 과목 문제: ' + p.qs.map((q) => q.text).join(' / '));
+});
+
 test('HB-Q 한 묶음 안 같은 문항 0 — 음악 3학년 5문제에 «3/4박자…»가 세 번 나왔다(2026-10-14 배포본)', async () => {
   const { makeQuestions } = await import('../hub/shared/quiz.js');
   const dup = [];
-  for (const subject of ['math', 'eng', 'music', 'sci']) for (let grade = 1; grade <= 6; grade++) for (let seed = 0; seed < 400; seed++) {
+  for (const subject of ['math', 'eng', 'music', 'sci', 'phy', 'body']) for (let grade = 1; grade <= 6; grade++) for (let seed = 0; seed < 400; seed++) {
     const qs = makeQuestions(seed, { subject, grade, count: 5 });
     if (new Set(qs.map((q) => q.text)).size !== qs.length) dup.push(`${subject}/${grade}/${seed}`);
   }

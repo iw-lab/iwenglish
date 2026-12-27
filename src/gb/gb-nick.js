@@ -31,7 +31,9 @@ const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 /** 고르기 판(DOM) — 창 없이 게임 화면 안에 넣을 때. onChange(별명) 를 고를 때마다 부른다 */
 export function nickPickerEl({ adj = NICK_ADJ, noun = NICK_NOUN, join = joinNick, split, value = '', onChange } = {}) {
   let { a, n } = (split || ((x) => splitNick(x, adj, noun)))(value);
-  if (!adj.includes(a)) a = adj[0]; if (!noun.includes(n)) n = noun[0];
+  // 처음 뜨는 별명은 저마다 다르게 — 늘 첫 낱말이면 그냥 «이 별명으로»만 누른 아이가 모두 «용감한 수달»이 돼 방에서 누가 누군지 모른다(2026-12-24 기억 궁궐 배포본 두 기기 실측)
+  const any = (list) => list[Math.floor(Math.random() * list.length)];   // gb-rng-ok 별명 첫 칸
+  if (!adj.includes(a)) a = any(adj); if (!noun.includes(n)) n = any(noun);
   const box = mk('div', 'gb-nick');
   const out = mk('div', 'gb-nick-out'); out.setAttribute('data-gb', 'nick-out'); out.setAttribute('aria-live', 'polite');
   const row = (list, cur, set, label) => {

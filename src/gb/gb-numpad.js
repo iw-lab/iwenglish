@@ -78,7 +78,7 @@ export function mountNumpad(host, { input, maxLength = 6, onSubmit, okLabel = '�
 export const NUMPAD_CSS = `.gb-numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(100%,340px);margin:10px auto 0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .gb-numpad-key{min-height:56px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:inherit;font:inherit;font-size:1.5rem;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .06s,background .06s}
 .gb-numpad-key.down,.gb-numpad-key:active{transform:scale(.94);background:rgba(255,255,255,.2)}
-.gb-numpad-key.del{font-size:1.3rem}.gb-numpad-key.ok{background:linear-gradient(135deg,#1fb5a5,#6a5ae0);border-color:transparent;color:#fff;font-size:1.15rem}.gb-numpad-key.ok.wide{grid-column:1/-1}.gb-numpad-key.wide2{grid-column:span 2}`;
+.gb-numpad-key.del{font-size:1.3rem}.gb-numpad-key.ok{background:linear-gradient(135deg,#0f766e,#5b4bd1);border-color:transparent;color:#fff;font-size:1.15rem}.gb-numpad-key.ok.wide{grid-column:1/-1}.gb-numpad-key.wide2{grid-column:span 2}`;
 export function injectNumpadCSS(doc = document) {
   if (!doc || !doc.head || doc.getElementById('gb-numpad-css')) return;
   // CSP(style-src 'self') 게임은 numpad.css 를 스타일시트에 넣는다 — 이미 먹고 있으면 주입하지 않는다

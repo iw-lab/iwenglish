@@ -28,8 +28,17 @@ const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export const shortSchool = (n) => String(n || '').replace(/초등학교$/, '초');
 
 const opt = { playWord: '게임', sfx: null };
+/* ♻ 이용권 1장 = 여러 판(1.44 · 2026-12-16 콩콩 구름계단: 한 판이 30초~1분인 «죽자마자 다시» 게임은 둘째 판마다 문제 화면이 떠 다섯째 판까지 가는 아이가 19%였다)
+ *  configureSchool({ runsPerTix: 3 }) — 이용권 판을 끝내면 이어서 2판은 문제 없이(학교 점수는 이용권 판 하나만 · 티어는 판마다). 판 시작 바로 나가면 되돌려 준다. 기본 1 = 예전 그대로 */
+const moreKey = () => hubKey('more');
+export function gbMoreLeft() { try { return opt.runsPerTix > 1 ? Math.max(0, Math.min(9, Number(localStorage.getItem(moreKey())) || 0)) : 0; } catch { return 0; } }
+const moreAdd = (n) => { if (!(opt.runsPerTix > 1)) return; try { localStorage.setItem(moreKey(), String(Math.max(0, gbMoreLeft() + n))); } catch { /* 사생활 모드 */ } };
+const MORE_BACK_MS = 15_000; let liveMore = 0;   // 문제 없이 연 판의 시작 시각 — 곧바로 나가면(gbLeave(null)) 한 판을 되돌려 준다
+const perTixText = () => (opt.runsPerTix > 1 ? `1장에 ${opt.runsPerTix}${opt.playWord}` : `1장에 한 ${opt.playWord}`);
 /** 게임마다 한 번: playWord = «판»/«곡»/«경기» 등 안내 문구에 들어갈 낱말, sfx = { tick(), win() } (선택)
- *  quizStyle: 'sem' = 이용권 문제를 셈 직접 입력으로만(과목 고르기 없음) · freeRuns: n = 하루 n판은 문제 없이(결과 화면 «다시 도전»도 같이 센다 — 넘으면 문제 화면) */
+ *  🪜 이용권 문제 = 주제 하나 · 실력대로 자동(1.48) — 기본 셈 사다리. quizSubject: 'kor'|'eng'|'rot'|'sci'… = 그 과목 하나로(학년도 자동)
+ *  quizStyle: 'sem' = 이용권 문제를 셈 직접 입력으로만 · freeRuns: n = 하루 n판은 문제 없이(결과 화면 «다시 도전»도 같이 센다 — 넘으면 문제 화면) */
+/*  schoolHint: '어른은 졸업한 초등학교를 골라요' = 학교 창 안내 한 줄 더(1.45 · 2026-12-21 어휘왕국 «어른도 자기 출신 학교 선택») — 글자만(HTML 은 게임이 쓴다) */
 export function configureSchool(o) { Object.assign(opt, o || {}); }
 // 🔴 playWord 뒤 은/는 — 받침 있으면 은, 없으면 는(게임마다 낱말이 달라 고정 글자로 못 박으면 틀린다 · 2026-11-04 수학도구 조사 관문).
 const playWordEun = () => { const c = String(opt.playWord || '').codePointAt(String(opt.playWord || '').length - 1) - 0xac00; return (c >= 0 && c <= 11171 && c % 28 > 0) ? '은' : '는'; };
@@ -39,7 +48,13 @@ const free = () => !!(opt.freePlay || hubState.free);
 const freeQz = () => free();   // 문제 창 함수 안에는 같은 이름의 지역 변수가 있다
 const isSem = () => opt.quizStyle === 'sem';
 const ROT_HINT = { q: 3, pass: 2 };   // 허브 rot.js ROT_PACK 과 같게(시험 quiz-rot.test.mjs) — 보기 4개라 3문제 중 2개
-const subjList = () => [...(opt.quizSubject === 'rot' ? [['rot', '도형 돌리기']] : []), ...(['sci', 'phy', 'body'].includes(opt.quizSubject) ? [[opt.quizSubject, '과학']] : []), ['math', '수학'], ['eng', '영어'], ['music', '음악']];
+/* 🪜 주제 하나 · 실력대로 자동(1.48 · 2026-12-27 사용자 «입장권 문제는 하나의 주제로 좁혀서 왕국시리즈처럼 실력에 맞는 문제 자동으로 · 접근성이 떨어지거든»)
+ *   과목·학년 고르기를 없앴다 — 누구나 쉬운 것부터, 이 기기의 기록대로 오르내린다(허브 shared/auto.js). 옛 quizOnly 는 이제 늘 켜진 것과 같다. */
+const quizSubj = () => (isSem() ? 'sem' : opt.quizSubject && opt.quizSubject !== 'math' ? opt.quizSubject : 'lad');
+const ladAll = () => { try { const o = JSON.parse(localStorage.getItem(hubKey('lad'))); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+const ladNow = () => ladAll()[quizSubj()] || {};
+const ladSave = (subj, lad) => { try { localStorage.setItem(hubKey('lad'), JSON.stringify({ ...ladAll(), [subj]: lad })); } catch { /* 사생활 모드 = 매번 쉬운 것부터 */ } };
+const SUBJ_NAME = { lad: '셈', sem: '셈', kor: '한국어 어휘', math: '수학', eng: '영어', music: '음악', sci: '과학', phy: '과학', body: '과학', rot: '도형 돌리기' };
 const SEM_HINT = { q: 3, pass: 2 };   // 허브 sempack.js SEM_Q·SEM_PASS 와 같게(시험 sem-pack.test.mjs)
 
 /* ── 공용 층 ─────────────────────────────────────────────── */
@@ -138,6 +153,9 @@ function paintRank() {
 // 1.18.1 (2026-11-04) — 배너는 선행쌤 본 주소 ssamzip.kr 로(학교 와이파이 10.244.32.1 에서 열림 실측 · 같은 망에서 kkeutjinhwa 는 127.0.0.1). 링크만 — 게임을 .kr 아래 두지 않는다(B13).
 // 1.21.2 (2026-11-05) — 학교 와이파이가 ssamzip.kr 도 막음(같은 망에서 전날 열림 → 11-05 08:40 127.0.0.1) · 사용자 «다 일단 web app 으로» → 두 문 주소.
 export const SITE_LINK = 'https://sunhaengssam.web.app';
+// 1.45.0 (2026-12-17) — 고른 학교를 #sch=코드 로 실어 보낸다: 선행쌤이 그 학교 «오늘 급식·방학까지 며칠»을 바로 보여 준다(주소가 달라 저장소를 못 나눠 쓴다).
+//   해시라 서버 기록에 안 남고, 학교 코드(공개 목록)뿐이다. 받는 쪽 = simteacher src/lib/school-today.ts. 🔒 tests/site-link.test.mjs SL-7
+const siteHref = () => { const c = hubState.school && hubState.school.code; return /^\d{7}$/.test(c || '') ? `${SITE_LINK}/#sch=${c}` : SITE_LINK; };
 let siteHost = null;   // 순위 카드가 없는 화면에서 게임이 mountSiteLink(요소)로 정한 자리
 /** 순위 카드가 화면에 붙어 있는데 링크가 없으면 붙인다 — 첫 화면을 다시 그려 링크가 지워져도 다음 칠하기에서 돌아온다 */
 function ensureSiteLink() {
@@ -145,7 +163,7 @@ function ensureSiteLink() {
   const a = document.querySelector('[data-gb="site-link"]');
   // 2026-11-04 — 자리가 맞아도 그냥 돌아가면 href 를 못 본다(numrush: 옛 스캐폴드가 순위 카드
   // 바로 다음에 옛 주소 앵커를 이미 박아 둔 경우). 자리만 맞으면 재배치는 생략하되 주소는 맞춘다.
-  if (a && a.isConnected && a.previousElementSibling === rankEl) { a.href = SITE_LINK; a.target = '_blank'; a.rel = 'noopener'; wrapSide(a); return; }
+  if (a && a.isConnected && a.previousElementSibling === rankEl) { a.href = siteHref(); a.target = '_blank'; a.rel = 'noopener'; wrapSide(a); return; }
   const host = rankEl.parentElement;
   if (!host || host === document.body || host === document.documentElement) return;
   const link = siteLinkEl(); rankEl.after(link); wrapSide(link);
@@ -171,7 +189,7 @@ function siteLinkEl() {
   // 2026-11-04 — 옛 스캐폴드가 index.html 에 이 앵커를 그대로 박아 둔 게임(numrush 등)은
   // 여기까지 와도 a 가 이미 있어 href 를 한 번도 안 씀 → SITE_LINK 를 바꿔도 안 바뀌는 배너.
   // 새로 만들었든 이미 있었든 매번 현재 SITE_LINK 로 맞춘다(🔒 site-link.test.mjs SL-6).
-  a.href = SITE_LINK; a.target = '_blank'; a.rel = 'noopener';
+  a.href = siteHref(); a.target = '_blank'; a.rel = 'noopener';
   return a;
 }
 export function mountSiteLink(host) {
@@ -213,7 +231,7 @@ export function openSchool(then = null) {
   show(`
     <div class="gb-school" data-gb="school-pick">
       <h2>${gbIcon('school')} 우리 학교 정하기</h2>
-      <p class="gb-hint">학교 이름만 골라요 — 순위에는 <b>학교별 합계</b>만 보여요. 이름·반은 받지 않아요.</p>
+      <p class="gb-hint">학교 이름만 골라요 — 순위에는 <b>학교별 합계</b>만 보여요. 이름·반은 받지 않아요.</p>${opt.schoolHint ? `<p class="gb-hint">${opt.schoolHint}</p>` : ''}
       <div class="gb-row">
         <select data-gb-sido aria-label="시도"><option value="">전국</option>${Object.entries(SIDO).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
         <input data-gb-q type="search" inputmode="search" maxlength="12" placeholder="학교 이름 (예: 한빛)" aria-label="학교 이름" />
@@ -271,11 +289,7 @@ async function findSchool(live = false) {
 }
 
 /* ── 문제 풀고 이용권 받기 ───────────────────────────────── */
-const quizPref = () => { if (isSem()) { let g = 3; try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; if (j.g >= 1 && j.g <= 6) g = j.g; } catch { /* */ } return { s: 'sem', g }; } try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; return { s: subjList().some(([v]) => v === j.s) ? j.s : (opt.quizSubject || 'math'), g: j.g >= 1 && j.g <= 6 ? j.g : 3 }; } catch { return { s: opt.quizSubject || 'math', g: 3 }; } };
-/** 셈 이용권: 학년을 한 번 골랐으면 다시 묻지 않고 문제를 잇는다(2026-11-05 사용자 «자꾸 학년 고르는 화면이 나옴») */
-const semPicked = () => { if (!isSem()) return false; try { const j = JSON.parse(localStorage.getItem(hubKey('quiz'))) || {}; return j.g >= 1 && j.g <= 6; } catch { return false; } };
-const saveQuizPref = (p) => { try { localStorage.setItem(hubKey('quiz'), JSON.stringify(p)); } catch { /* */ } };
-const qz = { pack: null, i: 0, answers: [], busy: false, passed: false, msg: '', review: '', pickGrade: false };
+const qz = { pack: null, i: 0, answers: [], busy: false, passed: false, msg: '', review: '', why: '' };
 let quizThen = null;
 let quizRoom = null;   // 방 안에서 푸는 문제(gbRoomWait) — { onClose, text, startLabel, onStart }
 let semCur = null;   // 지금 도는 셈 조각 화면(닫을 때 키패드 키 입력을 끊는다)
@@ -284,15 +298,12 @@ export function openQuiz(then = null, why = '', room = null) {
   qGen++; semCur?.stop(); semCur = null;
   quizThen = then;
   quizRoom = room;
-  Object.assign(qz, { pack: null, i: 0, answers: [], busy: false, passed: false, review: '', msg: why, pickGrade: false });
+  Object.assign(qz, { pack: null, i: 0, answers: [], busy: false, passed: false, review: '', msg: why, why });
   renderQuiz();
-  if (semPicked()) startPack();
+  startPack();   // 고를 것이 없다 — 바로 첫 문제
 }
 function renderQuiz() {
-  const pref = quizPref();
-  const lo = pref.s === 'math' || pref.s === 'sem' ? 1 : 3;   // 영어·음악 교과는 3학년부터
-  if (pref.g < lo) pref.g = lo;
-  const grades = []; for (let g = lo; g <= 6; g++) grades.push(`<button class="gb-pill ${g === pref.g ? 'on' : ''}" data-grade="${g}">${g}학년</button>`);
+  const subj = quizSubj(), topic = SUBJ_NAME[subj] || '문제', step = qz.pack?.lad?.name || '';
   const q = qz.pack && qz.pack.qs[qz.i];
   const semOn = !!(qz.pack && qz.pack.sem);
   const body = qz.review ? `<div class="gb-review">${qz.review}</div>`
@@ -307,31 +318,24 @@ function renderQuiz() {
     <div class="gb-quiz" data-gb="quiz">
       ${quizRoom ? `<div class="gb-qroom" data-gb="qroom" role="status"><span data-qroom-text></span><button class="gb-btn" data-qroom-start hidden></button></div>` : ''}
       ${semOn ? '' : `<h2>${gbIcon('ticket')} ${freeQz() ? `문제 풀고 시작하기` : `${isSem() ? '셈 풀고' : '문제 풀고'} 이용권 받기`}</h2>`}
-      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · 1장에 한 ${opt.playWord} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint">${pref.s === 'rot' ? ROT_HINT.q : hubState.q}문제 중 <b>${pref.s === 'rot' ? ROT_HINT.pass : hubState.pass}개</b> 맞히면 ${freeQz() ? '<b>시작</b>!' : `<b>이용권 ${hubState.per}장</b> · ${opt.playWord === '판' ? '한 판' : `${opt.playWord} 한 판`} = 이용권 1장 · 지금 <b>${hubState.tix}장</b>`}</p>`}
-      ${qz.pack || (semPicked() && !qz.pickGrade) ? '' : `<div class="gb-opts">
-        ${isSem() ? '' : `<div class="gb-seg">${subjList().map(([v, t]) => `<button class="gb-pill ${pref.s === v ? 'on' : ''}" data-subj="${v}">${t}</button>`).join('')}</div>`}
-        <div class="gb-seg">${grades.join('')}</div></div>`}
+      ${semOn ? '' : isSem() ? `<p class="gb-hint">${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 <b>이용권 ${hubState.per}장</b> · ${perTixText()} · 지금 <b>${hubState.tix}장</b></p>` : `<p class="gb-hint"><b data-qstep>${topic}${step ? ` · ${esc(step)}` : ''}</b> ${subj === 'rot' ? ROT_HINT.q : hubState.q}문제 중 <b>${subj === 'rot' ? ROT_HINT.pass : hubState.pass}개</b> 맞히면 ${freeQz() ? '<b>시작</b>!' : `<b>이용권 ${hubState.per}장</b> · ${opt.runsPerTix > 1 ? perTixText() : `${opt.playWord === '판' ? '한 판' : `${opt.playWord} 한 판`} = 이용권 1장`} · 지금 <b>${hubState.tix}장</b>`}</p>`}
       ${body}
       <p class="gb-msg" data-frac-ok>${qz.msg}</p>
       <div class="gb-btns">
-        ${semOn || qz.pickGrade ? '' : `<button class="gb-btn" data-qgo ${qz.busy ? 'disabled' : ''}>${goLabel}</button>`}
-        ${semPicked() && !qz.pickGrade && !quizRoom ? `<button class="gb-btn ghost" data-qgrade>${pref.g}학년 · 바꾸기</button>` : ''}
+        ${semOn ? '' : `<button class="gb-btn" data-qgo ${qz.busy ? 'disabled' : ''}>${goLabel}</button>`}
         <button class="gb-btn ghost" data-qback>${quizRoom ? '방 화면 보기' : quizThen ? '취소' : '닫기'}</button>
       </div>
     </div>`);
-  $$('[data-subj]').forEach((b) => b.onclick = () => { saveQuizPref({ ...pref, s: b.dataset.subj }); renderQuiz(); });
-  $$('[data-grade]').forEach((b) => b.onclick = () => { saveQuizPref({ ...pref, g: Number(b.dataset.grade) }); if (isSem() && !qz.busy) { qz.pickGrade = false; startPack(); } else renderQuiz(); });
   /* 👆 막 그린 창의 «취소·학년 바꾸기»는 0.6초 동안 안 받는다(1.26.1 · 2026-11-10 콩콩 구름계단 배포본 B15 5번에 2번 실패 — 마지막 «확인»을 뗄 때 오는 클릭이
      통과 화면의 «취소»에 떨어져 이용권을 받고도 창이 닫혔다. 키패드의 유령 클릭 막기는 700ms 안·그 키 밖만 먹어 «화면이 바뀐 뒤 늦게 온 클릭»을 못 잡았다) */
   const shownAt = performance.now(), fresh = () => performance.now() - shownAt < QUIZ_ARM_MS;
-  const gradeBtn = $('[data-qgrade]'); if (gradeBtn) gradeBtn.onclick = () => { if (fresh()) return; qGen++; semCur?.stop(); semCur = null; Object.assign(qz, { pack: null, i: 0, answers: [], busy: false, passed: false, review: '', msg: '', pickGrade: true }); renderQuiz(); };
-  $$('[data-pick]').forEach((b) => b.onclick = () => pickAnswer(Number(b.dataset.pick)));
+  $$('[data-pick]').forEach((b) => b.onclick = () => { if (performance.now() - shownAt < 250) return; pickAnswer(Number(b.dataset.pick)); });   // 막 그린 문제는 0.25초 안 받는다 — «시작»을 뗀 유령 클릭 · 두 번 톡톡 누른 둘째 톡이 다음 문제의 답이 되던 것
   // 톡 돌리기(1.39) — 답 = 시계 방향 톡 수 mod 4(보기 '0'~'3' 의 번호). 막 그린 창의 유령 클릭은 안 받는다
   const turnBtn = $('[data-turn]');
   if (turnBtn) { let n = 0; const svg = turnBtn.firstElementChild;
     turnBtn.onclick = () => { if (fresh()) return; n += 1; if (svg) svg.style.transform = `rotate(${n * 90}deg)`; $('[data-turn-n]').textContent = `톡 ${n}번 · 시계 방향 ${n * 90}°`; opt.sfx?.tick?.(); };
     $('[data-turn-done]').onclick = () => { if (fresh()) return; pickAnswer(n % 4); }; }
-  const goBtn = $('[data-qgo]'); if (goBtn) goBtn.onclick = () => startPack();
+  const goBtn = $('[data-qgo]'); if (goBtn) goBtn.onclick = () => { if (performance.now() - shownAt < 250) return; startPack(); };
   $('[data-qback]').onclick = () => { if (fresh()) return; const r = quizRoom; quizRoom = null; quizThen = null; hide(); paintRank(); r?.onClose?.(); };
   paintQuizRoom();
   const free = $('[data-qfree]');
@@ -359,16 +363,20 @@ function pickAnswer(k) {
 }
 async function submitPack() {
   qz.busy = true; qz.msg = '채점 중…'; renderQuiz();
-  const pack = qz.pack, gen = qGen;
+  const pack = qz.pack, gen = qGen, sent = [...qz.answers];   // 낸 답을 떠 둔다 — 기다리는 사이 창을 닫고 새 묶음을 열면 새 답이 옛 묶음으로 갔다
   try {
-    let j = await gradePack(pack.pid, qz.answers);
-    if (j.tooFast) { await new Promise((r) => setTimeout(r, Math.min(8000, j.waitMs + 200))); j = await gradePack(pack.pid, qz.answers); }
+    let j = await gradePack(pack.pid, sent);
+    if (j.tooFast) { await new Promise((r) => setTimeout(r, Math.min(8000, j.waitMs + 200))); if (gen !== qGen) return; j = await gradePack(pack.pid, sent); }
+    if (j.lad) ladSave(pack.subj, j.lad);   // 창을 닫았어도 이용권은 이미 받았다 — 자리도 남긴다
     if (gen !== qGen) return;
     if (j.error) throw new Error(j.error);
-    qz.review = pack.sem ? pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${fracHTML(q.q)} = <b>${fracHTML(q.final)}</b></div>`).join('') : pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${rotHTML(fracHTML(q.text.replace('= ?', '').replace('→ ?', '→')))} <b>${q.kind === 'turn' ? (j.answers[k] ? `톡 ${j.answers[k]}번` : '톡 0번(4번)') : rotHTML(fracHTML(q.choices[j.answers[k]]))}</b></div>`).join('');
+    qz.review = pack.sem ? pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${fracHTML(q.q)} = <b>${fracHTML(q.final)}</b></div>`).join('') : pack.qs.map((q, k) => `<div class="${j.right[k] ? 'ok' : 'no'}">${gbIcon(j.right[k] ? 'check' : 'x', j.right[k] ? 'gb-ic-ok' : 'gb-ic-no')} ${rotHTML(fracHTML(q.text.replace('= ?', '=').replace('→ ?', '→')))} <b>${q.kind === 'turn' ? (j.answers[k] ? `톡 ${j.answers[k]}번` : '톡 0번(4번)') : rotHTML(fracHTML(q.choices[j.answers[k]]))}</b></div>`).join('');
     if (j.ticket) { qz.passed = true; qz.msg = `${gbIcon('sparkle')} ${j.total}문제 중 ${j.correct}문제 정답! ${freeQz() ? '<b>이제 시작해요</b>' : `<b>이용권 +${j.ticket}</b> (지금 ${j.tix}장)`}`; opt.sfx?.win?.(); }
     else { qz.passed = false; qz.msg = `${j.total}문제 중 ${j.correct}문제 — <b>${j.pass}개</b> 이상 ${pack.sem ? '답 안 보고 풀면' : '맞히면'} ${freeQz() ? '시작' : '이용권'}! 다시 도전해요`; }
+    if (j.step?.move > 0) qz.msg += ` <span class="gb-step">실력이 올랐어요${j.step.name ? ` — 다음은 «${esc(j.step.name)}»` : '!'}</span>`;
+    else if (j.step?.move < 0) qz.msg += ` <span class="gb-step">다음엔 조금 쉬운 문제로 바꿨어요</span>`;
   } catch {
+    if (gen !== qGen) return;   // 이미 닫은 창의 실패 — 새 창 글을 바꾸지 않는다
     // 🔴 채점 서버만 죽어도 이용권 0 인 아이가 갇힌다 — 시작 관문에서 왔으면 «그냥 하기» 출구(교차검증 codex)
     qz.msg = quizThen ? '채점 서버가 잠시 대답이 없어요. <button class="gb-link" data-qfree>학교 점수 없이 그냥 하기</button>' : '채점 서버가 잠시 대답이 없어요. 조금 뒤에 다시 해 주세요.';
   } finally { if (gen === qGen) { qz.pack = null; qz.busy = false; renderQuiz(); } }
@@ -384,14 +392,14 @@ async function startPack() {
   qz.busy = true; qz.passed = false; qz.review = ''; qz.msg = '문제 가져오는 중…'; renderQuiz();
   const gen = qGen;
   try {
-    const pref = quizPref();
-    if (isSem()) saveQuizPref(pref);   // 그대로 시작해도 «골랐다»로 친다
-    const p = await newPack(pref.s, pref.g, seenQ());
+    const subj = quizSubj(), p = await newPack(subj, ['lad', 'sem', 'kor', 'body'].includes(subj) ? 1 : 3, seenQ(), ladNow());   // 학년은 옛 허브(auto 를 모른다)가 받았을 때만 쓴다
     if (gen !== qGen) return;
     if (!p || !p.qs || !p.qs.length) throw new Error('pack');
+    p.subj = subj;
     if (!p.sem) rememberQ(p.qs);
-    Object.assign(qz, { pack: p, i: 0, answers: [], msg: isSem() ? `${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 이용권 ${hubState.per}장` : '' });
+    Object.assign(qz, { pack: p, i: 0, answers: [], msg: isSem() ? `${SEM_HINT.q}문제 중 <b>${SEM_HINT.pass}개</b>를 답 안 보고 풀면 이용권 ${hubState.per}장` : qz.why });
   } catch {
+    if (gen !== qGen) return;
     // 🔴 문제 서버가 죽었는데 이용권이 0이면 아이가 이 화면에 갇힌다 — «그냥 하기»로 빠져나갈 문을 연다(교차검증 codex)
     qz.msg = quizThen ? `문제 서버에 닿지 않아요. <button class="gb-link" data-qfree>학교 점수 없이 그냥 하기</button>` : '문제 서버에 닿지 않아요. 인터넷을 확인해 주세요.';
   } finally { if (gen === qGen) { qz.busy = false; renderQuiz(); } }
@@ -408,7 +416,8 @@ export async function gbGate(go0, { kind = 'play', chain = false } = {}) {
   const go = (ref) => { const r = go0(ref); tierStart(); return r; };   // 판이 실제로 시작된 뒤 티어 시계(점수 없는 판·연습판도 센다 · 시작이 던지면 안 센다 — 교차검증 grok)
   // 🔴 시작 단추 두 번 누름(아이들은 자주 그런다) = 이용권 2장·게임 두 번 시작 — 관문 하나가 도는 동안 다음 것은 버린다
   if (gating) return;
-  gating = true;
+  gating = true; liveMore = 0;
+  if (gbMoreLeft() > 0) { moreAdd(-1); liveMore = Date.now(); gating = false; countPlay(); go(null); return; }
   // freeRuns 게임은 «다시 도전»도 첫 화면 시작과 같이 센다(4판째부터 문제 — 2026-11-05 사용자 «공부는 언제하니?»: 이어 하기만 누르면 문제를 한 번도 안 풀었다)
   try { await (chain && !(opt.freeRuns > 0) ? chainOnce(go, kind) : gateOnce(go, kind)); } finally { gating = false; }
 }
@@ -448,7 +457,7 @@ function gbNote(html, ms = 3200) {
   if (typeof opt.onNote === 'function') { try { opt.onNote(html, ms); return; } catch { /* 게임 쪽 실패면 기본 쪽지로 */ } }
   try { const el = document.createElement('div'); el.className = 'gb-note'; el.setAttribute('role', 'status'); el.dataset.gbNote = ''; el.innerHTML = html; document.body.appendChild(el); setTimeout(() => el.remove(), ms); } catch { /* */ }
 }
-const dayFreeGo = (go) => { countPlay(); gbNote(opt.freeRuns > 1 ? (freeLeft > 0 ? `${gbIcon('sparkle')} 문제 없이 ${freeLeft}${opt.playWord} 더 할 수 있어요! 문제를 풀면 학교 점수가 쌓여요` : `${gbIcon('sparkle')} 이번 ${opt.playWord}까지 문제 없이! 다음 ${opt.playWord}부터는 문제를 풀어요`) : `${gbIcon('sparkle')} 오늘 첫 ${opt.playWord}${playWordEun()} 문제 없이! 다음 ${opt.playWord}부터 문제를 풀면 학교 점수가 쌓여요`); go(null); };
+const dayFreeGo = (go) => { countPlay(); liveMore = Date.now(); gbNote(opt.freeRuns > 1 ? (freeLeft > 0 ? `${gbIcon('sparkle')} 문제 없이 ${freeLeft}${opt.playWord} 더 할 수 있어요! 문제를 풀면 학교 점수가 쌓여요` : `${gbIcon('sparkle')} 이번 ${opt.playWord}까지 문제 없이! 다음 ${opt.playWord}부터는 문제를 풀어요`) : `${gbIcon('sparkle')} 오늘 첫 ${opt.playWord}${playWordEun()} 문제 없이! 다음 ${opt.playWord}부터 문제를 풀면 학교 점수가 쌓여요`); go(null); };
 async function gateOnce(go, kind) {
   // 모름이거나, «안 닿음» 판정이 1분 넘게 묵었으면 다시 본다 — 한 번 순단이 세션 끝까지 학교 점수를 끊지 않게(교차검증 grok)
   if (hubState.online === null || (hubState.online === false && Date.now() - (hubState.checkedAt || 0) > 60000)) await refreshMe();
@@ -520,8 +529,15 @@ export function gbRoomWait({ kind = 'play', onBusy = () => {}, ask = true } = {}
     if (hubState.online === null) await refreshMe();
     if (over || !ask || hubState.online === false) return;   // 허브가 죽었으면 문제도 못 받는다 — 방 화면 그대로
     // 무료판(freePlay·FREE_PLAY — 바둑 같은 보드게임 · 2026-11-14 사용자 «문제 풀기는 없어도 되겠어 바둑과 같은 보드 게임은»): 방에서도 문제 창을 열지 않는다(학교만 고른다)
-    if (!hubState.school && !hubLoad().noSchool) { picking = true; openSchool(free() ? () => { picking = false; } : openIt); return; }
+    /* 🎮 방 길도 혼자 하기 길(gateOnce)과 같은 규칙(1.47 · 2026-12-21 감염술래잡기 실측 «선행쌤 기기 첫 시작 = 학교 창 → 5문제 창이 방 기다림 30초를 덮음» ·
+     *  실사용 연 기기 315 → 첫 판 끝 146): 학교는 처음 schoolAfter 판 뒤에, 그날 첫 판은 문제 창 없이(방 화면 그대로 — 판은 점수 없는 연습판). 🔒 tests/free-board.test.mjs RW */
+    if (!hubState.school && !hubLoad().noSchool) {
+      const early = hubLoad().schoolEarly || 0;
+      if ((opt.schoolAfter ?? 1) > early) { hubSave({ schoolEarly: early + 1 }); return; }
+      picking = true; openSchool(free() ? () => { picking = false; } : openIt); return;
+    }
     if (free()) return;
+    if (hubState.tix <= 0 && takeDayFree()) { gbNote(`${gbIcon('sparkle')} 오늘 첫 ${opt.playWord}${playWordEun()} 문제 없이! 다음 ${opt.playWord}부터 문제를 풀면 학교 점수가 쌓여요`); return; }
     openIt();
   };
   void begin();
@@ -530,8 +546,8 @@ export function gbRoomWait({ kind = 'play', onBusy = () => {}, ask = true } = {}
 /** 판이 끝남(이김·짐 모두). 학교 점수 결과 {added, school} 를 돌려준다(없으면 null) */
 export async function gbFinish(ref, cleared) {
   tierEnd(!!cleared);   // 이용권 없는 판도 티어는 센다
-  if (!ref) return null;
-  if (liveRef && liveRef.ref === ref) liveRef = null;
+  liveMore = 0; if (!ref) return null;
+  if (liveRef && liveRef.ref === ref) { liveRef = null; moreAdd((opt.runsPerTix | 0) - 1); }   // 이용권 판을 끝까지 했다 → 이어 하기 판(같은 판이 두 번 끝나도 한 번 — 1.44.2 교차검증 4계열)
   const j = await reportResult(ref, cleared);
   if (j && j.ok && j.top && rankEl) { rankData = j.top; paintRank(); }   // 결과에 순위가 같이 온다(1.12.0) — /schools 를 또 부르지 않는다
   else refreshSchoolRank();
@@ -539,11 +555,12 @@ export async function gbFinish(ref, cleared) {
 }
 /** 판 중간에 나감 — 90초 안이면 이용권 환불, 넘었으면 «끝까지 못 감»(1점)으로 정산 */
 export async function gbLeave(ref) {
-  if (!ref) { tierEnd(false); return null; }
+  if (!ref) { if (liveMore && Date.now() - liveMore < MORE_BACK_MS) moreAdd(1); liveMore = 0; tierEnd(false); return null; }
   const fresh = liveRef && liveRef.ref === ref && Date.now() - liveRef.at < 85_000;
-  if (liveRef && liveRef.ref === ref) liveRef = null;
   if (fresh) {
+    const held = liveRef; liveRef = null;   // 돌려주는 동안 pagehide 가 또 정산하지 않게
     const r = await refundTicket(ref);
+    if (!(r && r.ok) && !liveRef) liveRef = held;   // 못 돌려줬다 = 쓴 이용권 → 아래 정산이 이어 하기 판을 준다
     if (r && r.ok) return null;   // 환불 = 점수 없음 → 순위가 안 바뀌니 다시 받지 않는다(1.12.0)
     // 환불 창(서버 90초)을 넘겼거나 거절 — «끝까지 못 감»으로 닫는다(교차검증 codex·grok: 이용권만 깎이고 정산 0)
   }

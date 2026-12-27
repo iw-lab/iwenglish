@@ -259,7 +259,7 @@ test('HB-BODY 과학 ③ «우리 몸»(1.42) — 낮은 학년에 단원 문항
 test('HB-Q 한 묶음 안 같은 문항 0 — 음악 3학년 5문제에 «3/4박자…»가 세 번 나왔다(2026-10-14 배포본)', async () => {
   const { makeQuestions } = await import('../hub/shared/quiz.js');
   const dup = [];
-  for (const subject of ['math', 'eng', 'music', 'sci', 'phy', 'body']) for (let grade = 1; grade <= 6; grade++) for (let seed = 0; seed < 400; seed++) {
+  for (const subject of ['math', 'eng', 'music', 'sci', 'phy', 'body', 'kor']) for (let grade = 1; grade <= 6; grade++) for (let seed = 0; seed < 400; seed++) {
     const qs = makeQuestions(seed, { subject, grade, count: 5 });
     if (new Set(qs.map((q) => q.text)).size !== qs.length) dup.push(`${subject}/${grade}/${seed}`);
   }
@@ -495,4 +495,31 @@ test('HB-WK 지난주 점수 낸 학교 · 그중 이번 주에도(학교 단위
   const { call } = await mk();
   const r = await call('/wk', {});
   assert.deepEqual(r, { wkSchools: 0, wkBack: 0 }, '빈 허브 = 0');
+});
+
+// 🌤️ HB-DSUM(1.44 · 2026-12-16 콩콩 구름계단 «오늘의 하늘») — 학교별 오늘 합: 학교·푼 문제가 있어야 · 기기마다 최고 하나 · 상한 · 하루가 지나면 새로
+test('HB-DSUM 오늘의 판 학교 합 — 자격·최고만·상한·자정', async () => {
+  const { dh, dh2, call, tick, earn } = await mk();
+  assert.equal((await call('/dsum', { dh, k: 'daily', best: 50 })).why, 'school', '학교 없으면 합에 안 든다');
+  await call('/select', { dh, school: SCHOOL }); await call('/select', { dh: dh2, school: SCHOOL });
+  assert.equal((await call('/dsum', { dh, k: 'daily', best: 50 })).why, 'quiz', '문제를 한 번도 안 풀었으면 안 든다');
+  await earn(dh); await earn(dh2);
+  let r = await call('/dsum', { dh, k: 'daily', best: 50 }); assert.equal(r.ok, true); assert.deepEqual(r.mine, { s: 50, n: 1 });
+  r = await call('/dsum', { dh, k: 'daily', best: 30 }); assert.deepEqual(r.mine, { s: 50, n: 1 }, '낮은 기록은 안 바꾼다');
+  r = await call('/dsum', { dh, k: 'daily', best: 80 }); assert.deepEqual(r.mine, { s: 80, n: 1 }, '더 높으면 차이만큼');
+  r = await call('/dsum', { dh: dh2, k: 'daily', best: 99999 }); assert.deepEqual(r.mine, { s: 480, n: 2 }, '한 기기 상한 400');
+  assert.equal(r.list[0].me, true); assert.equal(r.list[0].name, SCHOOL.name); assert.ok(!JSON.stringify(r).includes(dh), '기기 열쇠는 안 나간다');
+  assert.equal((await call('/dsum', { dh, k: 'other' })).list.length, 0, '판 이름이 다르면 따로');
+  tick(864e5); assert.equal((await call('/dsum', { dh, k: 'daily' })).list.length, 0, '하루가 지나면 새로');
+  assert.equal((await call('/dsum', { dh, k: 'daily', best: 10, day: '2026-10-10' })).why, 'day', '어제 판은 오늘 합에 안 든다');
+  assert.equal((await call('/dsum', { dh, k: 'BAD KEY' })).error, 'dsum');
+});
+test('HB-DSUM2 그날 학교를 바꾸면 보탠 층도 새 학교로 옮겨 간다(하루 2번 이상 바꿀 수 있는 허브)', async () => {
+  const { dh, dh2, call, earn } = await mk({ switchPerDay: 2 });
+  for (const d of [dh, dh2]) { await call('/select', { dh: d, school: SCHOOL }); await earn(d); await call('/dsum', { dh: d, k: 'daily', best: d === dh ? 80 : 400 }); }
+  let r;
+  // 그날 학교를 바꾸면 먼저 보탠 값도 새 학교로 옮겨 간다(옛 학교엔 안 남는다 · 낮은 판을 해도)
+  await call('/select', { dh, school: { ...SCHOOL, code: '7654321', name: '새학교초등학교' } });
+  r = await call('/dsum', { dh, k: 'daily', best: 20 }); assert.deepEqual(r.mine, { s: 80, n: 1 }, '새 학교로 옮김'); assert.deepEqual(r.list.map((x) => [x.s, x.n]), [[400, 1], [80, 1]]);
+  r = await call('/dsum', { dh, k: 'daily', best: 90 }); assert.deepEqual(r.mine, { s: 90, n: 1 });
 });

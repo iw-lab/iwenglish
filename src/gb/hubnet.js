@@ -10,7 +10,7 @@ export function configureHub(o) {
   Object.assign(cfg, o || {});
   /* 직결(1.11.1): direct = 허브 워커 주소 — 로컬 시험(localhost·127.0.0.1·.test)이 아닐 때만 중계(/api/hub) 대신 워커로 바로 간다.
      daum Pages 함수 하루 10만 공용 한도가 넘으면 /api 가 첫 화면 html 로 바뀌어 순위가 죽었다(2026-10-19 밤). 로컬 시험은 가짜 중계를 그대로 쓴다 */
-  if (cfg.direct && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.(test|localhost)$/.test(location.hostname)) cfg.base = cfg.direct.replace(/\/?$/, '/');
+  if (cfg.direct && typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.(test|localhost)$/.test(location.hostname)) cfg.base = cfg.direct.replace(/\/?$/, '/') + (cfg.qa && typeof navigator !== 'undefined' && navigator.webdriver ? 'qa/' : '');   // qa:true = 자동 시험 브라우저는 허브의 시험 칸(/qa/…)만 쓴다 — 배포본 시험이 진짜 «참여 기기·오늘 이용»을 늘렸다(2026-12-17 도깨비 장터길)
   hubState.school = localSchool();
 }
 
@@ -95,7 +95,8 @@ export async function selectSchool(code, sido) {
   return j;
 }
 export async function topSchools() { return hubCall(`schools?did=${hubDid()}`, null, 'GET'); }
-export async function newPack(subject, grade, avoid) { return hubCall('pack', avoid && avoid.length ? { subject, grade, avoid } : { subject, grade }); }
+/** lad = 이 기기의 자리(실력대로 자동 · 1.48) — 있으면 허브가 그 자리에 맞춰 낸다. 옛 허브는 lad·auto 를 모르고 grade 로 낸다 */
+export async function newPack(subject, grade, avoid, lad) { return hubCall('pack', { subject, grade, ...(avoid && avoid.length ? { avoid } : {}), ...(lad ? { auto: 1, lad } : {}) }); }
 export async function gradePack(pid, answers) {
   const j = await hubCall('grade', { pid, answers });
   if (typeof j.tix === 'number') { hubState.tix = j.tix; hubEmit(); }
@@ -124,6 +125,8 @@ export async function spendTicket(ref, kind = 'play') {
 export async function putGhost(k, best, nick, data) { if (hubState.online === false) return null; try { return await hubCall('ghost', { k, best, nick, data }); } catch { return null; } }
 /** 👻 도전 상대 — 우리 학교 오늘 이 모드 { list:[{ tag:'top'|'near'|'below', nick, best, data }] } · 판 시작 화면에서 한 번 */
 export async function getGhosts(k, mine = 0) { if (hubState.online === false) return { list: [] }; try { return await hubCall('ghosts', { k, mine }); } catch { return { list: [] }; } }
+/** 🌤️ 오늘의 판 학교 합(1.44) — best 를 주면 내 오늘 최고를 보태고 { list:[{name,s,n,me}], mine, why } 를 받는다. why: 'school' | 'quiz'(문제를 한 번도 안 풀었다) | 'day'(자정을 넘겼다) */
+export async function daySum(k, best = 0, day = '') { if (hubState.online === false) return null; if (best > 0 && !day) best = 0; /* 판을 시작한 날(KST YYYY-MM-DD) 없이는 안 보탠다 — 자정을 넘긴 판이 오늘 합에 든다 */ try { return await hubCall('dsum', { k, best, day }); } catch { return null; } }
 export function countPlay() { if (hubState.online === false) return; if (typeof navigator !== 'undefined' && navigator.webdriver) return; /* 자동 시험 브라우저는 안 센다 — 시험마다 새 기기로 쌓였다(블록누리 2026-12-09) */ void hubCall('play', {}).catch(() => {}); }
 export async function refundTicket(ref) {
   for (let i = 0; i < 2; i++) {   // spend·result 와 같이 같은 ref 로 한 번 더(서버 멱등)

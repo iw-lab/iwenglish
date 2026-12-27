@@ -11,11 +11,13 @@ export const SEM_Q = 3;           // 한 묶음 3문제 — 조각 ≤ 18개, �
 export const SEM_PASS = 2;        // 답을 안 보고 끝낸 문제 2개면 이용권
 export const SEM_MAX_STEPS = 6;   // 한 문제 조각 상한(세 자리 × 두 자리가 11조각까지 나온다)
 
+/** 쉬움 → 어려움 한 줄(1.48 «실력대로 자동» · auto.js) */
+export const semLadder = () => SEM_IDS.filter((id) => id.startsWith('g')).map((id) => ({ id, name: SEM[id].n || SEM[id].name || '셈' }));
 export const semStagesOf = (grade) => SEM_IDS.filter((id) => id.startsWith('g') && SEM[id].g === grade);
 
-export function makeSemPack(seed, grade) {
+export function makeSemPack(seed, grade, stages = null) {
   grade = Math.max(1, Math.min(6, Math.round(Number(grade) || 3)));
-  const r = rng32(hash32(`sempack:${seed >>> 0}:${grade}`) || 1), ids = semStagesOf(grade), deck = [];
+  const r = rng32(hash32(`sempack:${seed >>> 0}:${grade}`) || 1), ids = semStagesOf(grade), deck = stages ? stages.slice(0, SEM_Q) : [];
   while (deck.length < SEM_Q) { const a = [...ids]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } deck.push(...a); }
   const seen = new Set(), qs = [];
   for (let i = 0; i < SEM_Q; i++) {

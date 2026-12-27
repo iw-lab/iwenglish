@@ -47,11 +47,11 @@ export function showRoomLock(what = '친구랑 방 만들어 하기') {
   wrap.dataset.gb = 'ssam-lock';
   wrap.setAttribute('role', 'dialog');
   wrap.setAttribute('aria-modal', 'true');
-  wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(10,14,30,.62);padding:16px';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;box-sizing:border-box;background:rgba(10,14,30,.62);padding:16px';
   // 🔒 CSP 안전: innerHTML 의 style="…" 속성은 엄격한 CSP(style-src 'unsafe-inline' 없음)에서 버려진다(블록누리 실측)
   //    → 요소를 만들고 style.cssText(CSSOM)로만 칠한다.
   const mk = (tag, css, text) => { const e = d.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
-  const card = mk('div', 'max-width:360px;width:100%;background:#fff;color:#1b2140;border-radius:18px;padding:22px 20px;text-align:center;font:16px/1.5 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 12px 40px rgba(0,0,0,.35)');
+  const card = mk('div', 'margin:auto;max-width:360px;width:100%;background:#fff;color:#1b2140;border-radius:18px;padding:22px 20px;text-align:center;font:16px/1.5 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;box-shadow:0 12px 40px rgba(0,0,0,.35)');
   const c = what.charCodeAt(what.length - 1);
   const josa = c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '은' : '는'; // 받침 있으면 «은»
   const title = mk('div', 'font-weight:800;font-size:19px;margin:8px 0 4px', `${what}${josa} 선행쌤에서 열어요`);

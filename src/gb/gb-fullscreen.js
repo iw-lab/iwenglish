@@ -13,12 +13,30 @@ const PREF = 'gb.fs.auto';
 export const autoFullscreen = () => { try { return localStorage.getItem(PREF) !== '0'; } catch { return true; } };
 export const setAutoFullscreen = (on) => { try { localStorage.setItem(PREF, on ? '1' : '0'); } catch { /* */ } };
 
+/* 전체화면으로 바뀌는 동안(창이 커지는 0.1~0.4초) 무거운 일을 돌리면 새로 생긴 자리가 칠해지지 못해 흰 화면이 번쩍인다
+ * (2026-12-15 타자왕국 «처음 들어갈 때 흰 화면» — 윈도 PC 에서 지도 굽기가 1초 붙잡음). 무거운 일 앞에서 await fsSettled() */
+let settling = null;
+export const fsSettled = () => settling || Promise.resolve();
+const settleAfter = (p) => {
+  /* 맥은 0.7초 펼침 동안 크기가 늦게 오고, 윈도는 크기가 여러 번 바뀐다 — «바뀜 알림 + 크기가 0.25초 잠잠» 까지 기다린다(최대 1.6초).
+   * 알림만 보고 굽기 시작하면 커진 자리가 옛 크기 그림으로 남거나(맥) 흰·검정이 번갈아 번쩍였다(윈도, 2026-12-15 두 번째 신고) */
+  settling = new Promise((ok) => {
+    let done = false, seen = false, quiet = 0;
+    const fin = () => { if (done) return; done = true; clearTimeout(quiet); d.removeEventListener('fullscreenchange', on); removeEventListener('resize', rs); requestAnimationFrame(() => requestAnimationFrame(() => { settling = null; ok(); })); };
+    const wait = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (seen) fin(); }, 250); };
+    const on = () => { seen = true; wait(); };
+    const rs = () => wait();
+    d.addEventListener('fullscreenchange', on); addEventListener('resize', rs); setTimeout(fin, 1600);
+    if (p && p.catch) p.catch(fin);
+  });
+};
 export function enterFullscreen() {
   if (!canFullscreen() || isFullscreen()) return;
   try {
     const p = el().requestFullscreen ? el().requestFullscreen({ navigationUI: 'hide' }) : el().webkitRequestFullscreen?.();
+    settleAfter(p);
     if (p && p.catch) p.catch(() => { /* 제스처 밖·정책 거절 — 조용히 */ });
-  } catch { /* */ }
+  } catch { settling = null; }
 }
 export function exitFullscreen() {
   if (!isFullscreen()) return;

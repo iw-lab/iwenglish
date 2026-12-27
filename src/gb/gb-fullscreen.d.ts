@@ -7,3 +7,4 @@ export function exitFullscreen(): void;
 export function toggleFullscreen(): void;
 export function autoEnterFullscreen(): void;
 export function bindFullscreenButton(btn: HTMLElement | null): void;
+export function fsSettled(): Promise<void>;

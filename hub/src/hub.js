@@ -7,9 +7,11 @@
 //    · 채점 보상 = used INSERT 하나(묶음 정규형 해시가 PK). 트리거가 correct·tix 를 올린다 → 같은 묶음 재제출은 충돌로 배치 전체 롤백.
 //    · 결과 = scored INSERT 하나(ref 가 PK) + 같은 배치의 점수 갱신 — 같은 경기권 두 번 = 충돌로 배치 전체 롤백(이중 지급 0).
 import { makeQuestions, AVOID_MAX } from '../shared/quiz.js';
+import { autoPack, autoGrade, autoName } from '../shared/auto.js';   // 실력대로 자동(1.48)
 import { ROT_PACK } from '../shared/rot.js';   // 도형 돌리기(1.39) — 보기 4개라 3문제 중 2개
-import { makeSemPack, gradeSem, SEM_PASS } from '../shared/sempack.js';
+import { makeSemPack, gradeSem, SEM_PASS, SEM_Q } from '../shared/sempack.js';
 import { T, kstDay, kstWeek, isDh, isCode, isRef, packKey, seal, unseal, shortName, SIDO, isCanonicalToken, tokenKey, resultPoints } from '../shared/school.js';
+const DSUM_CAP = 400;   // 오늘의 판 — 기기 하나가 학교 합에 보탤 수 있는 가장 큰 값
 import { ghostNickOk, isGhostKey, isGhostData, GHOST_KEEP_DAYS, GHOST_LIST } from '../shared/ghost.js';
 
 /* 순위 목록 보관 — DO 모드에서만(인스턴스 하나가 모든 쓰기를 본다). D1 은 isolate 가 여럿이라 «결과 들어옴» 신호가 안 건너가 끈다(교차검증 4계열) */
@@ -84,6 +86,14 @@ export const SCHEMA = [
   /* 👻 유령 기록(1.26 · 2026-11-10 «친구 기록에 도전하면 그 친구를 유령처럼 따라가게») — 기기·하루·모드마다 한 줄(자기 최고만 덮는다). 이사 표에 안 넣는다(이틀이면 지워지는 놀이 기록) */
   `CREATE TABLE IF NOT EXISTS ghost (day TEXT NOT NULL, k TEXT NOT NULL, dh TEXT NOT NULL, school TEXT NOT NULL, nick TEXT NOT NULL, best INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (day, k, dh))`,
   `CREATE INDEX IF NOT EXISTS ghost_s ON ghost (day, k, school, best)`,
+  /* 🌤️ 오늘의 판 학교 합(1.44 · 2026-12-16 콩콩 구름계단 «오늘의 하늘») — 기기마다 오늘 최고 하나만 학교 합에 든다. 별명·개인 순위 없음. 합 표는 트리거가 맞춘다(읽을 때 훑지 않는다) */
+  `CREATE TABLE IF NOT EXISTS dsum (day TEXT NOT NULL, k TEXT NOT NULL, dh TEXT NOT NULL, school TEXT NOT NULL, best INTEGER NOT NULL, PRIMARY KEY (day, k, dh))`,
+  `CREATE TABLE IF NOT EXISTS dsch (day TEXT NOT NULL, k TEXT NOT NULL, school TEXT NOT NULL, name TEXT NOT NULL, s INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, k, school))`,
+  `CREATE INDEX IF NOT EXISTS dsch_s ON dsch (day, k, s)`,
+  `CREATE TRIGGER IF NOT EXISTS dsum_in AFTER INSERT ON dsum BEGIN UPDATE dsch SET s = s + NEW.best, n = n + 1 WHERE day = NEW.day AND k = NEW.k AND school = NEW.school; END`,
+  `CREATE TRIGGER IF NOT EXISTS dsum_up AFTER UPDATE OF best ON dsum BEGIN UPDATE dsch SET s = s + NEW.best - OLD.best WHERE day = NEW.day AND k = NEW.k AND school = NEW.school; END`,
+  /* 그날 학교를 바꾼 기기 — 먼저 보탠 값을 새 학교로 옮긴다(1.44.2 · 교차검증 3계열: 올린 층이 옛 학교에 붙고 새 학교는 0이었다) */
+  `CREATE TRIGGER IF NOT EXISTS dsum_mv AFTER UPDATE OF school ON dsum WHEN OLD.school <> NEW.school BEGIN UPDATE dsch SET s = s - OLD.best, n = n - 1 WHERE day = OLD.day AND k = OLD.k AND school = OLD.school; UPDATE dsch SET s = s + OLD.best, n = n + 1 WHERE day = NEW.day AND k = NEW.k AND school = NEW.school; END`,
   `CREATE TRIGGER IF NOT EXISTS st_used AFTER INSERT ON used BEGIN
      INSERT OR IGNORE INTO pact (dh) VALUES (NEW.dh); INSERT OR IGNORE INTO dact (day, dh) VALUES (date(NEW.at / 1000 + 32400, 'unixepoch'), NEW.dh); END`,
 ];
@@ -120,7 +130,7 @@ export const PLAY_DAY_CAP = 40;
 export const kstDayStart = (ms) => { const d = new Date(ms + 9 * 3600e3); d.setUTCHours(0, 0, 0, 0); return d.getTime() - 9 * 3600e3; };
 
 const json = (body, status = 200) => ({ status, body });
-const SUBJ = ['math', 'eng', 'music', 'sci', 'phy', 'body', 'rot'];   // rot = 도형 돌리기(1.39 · 보기 4개·톡 돌리기)   // sci = 과학(1.31 · 게임이 configureSchool({ quizSubject: 'sci' }))
+const SUBJ = ['math', 'eng', 'music', 'sci', 'phy', 'body', 'rot', 'kor'];   // rot = 도형 돌리기(1.39 · 보기 4개·톡 돌리기)   // sci = 과학(1.31 · 게임이 configureSchool({ quizSubject: 'sci' }))
 const dup = (e) => /UNIQUE|PRIMARY|constraint/i.test(String(e?.message || e));
 
 export class Hub {
@@ -265,6 +275,25 @@ export class Hub {
       add(rows[0], 'top'); add([...rows].reverse().find((x) => x.best > mine), 'near'); add(rows.find((x) => x.best <= mine), 'below');
       return json({ list: pick.map(({ x, tag }) => ({ tag, nick: x.nick, best: x.best | 0, data: x.data })) });
     }
+    if (path === '/dsum') {   // 🌤️ 오늘의 판 — best 를 주면 내 오늘 최고를 올리고, 늘 학교 합 5위까지 + 우리 학교를 돌려준다
+      const k = String(body.k || ''), best = Math.floor(Number(body.best) || 0), d = await this.dev(dh);
+      if (!isGhostKey(k) || best < 0) return json({ error: 'dsum' }, 400);
+      let why = null;
+      if (best > 0) {
+        // 점수의 뿌리 = 푼 문제(새 기기 열쇠만 갈아 합을 부풀리는 길을 막는다) · 기기 하나가 낼 수 있는 값에 상한
+        if (!d?.school) why = 'school'; else if (!((d.packs | 0) > 0)) why = 'quiz';
+        else if (body.day && body.day !== day) why = 'day';   // 자정을 넘겨 끝난 판은 어제 판이다
+        else await this.db.batch([
+          this.db.prepare('INSERT INTO dsch (day, k, school, name) VALUES (?, ?, ?, ?) ON CONFLICT (day, k, school) DO NOTHING').bind(day, k, d.school, d.sname || ''),
+          this.db.prepare('INSERT INTO dsum (day, k, dh, school, best) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day, k, dh) DO UPDATE SET best = MAX(dsum.best, excluded.best), school = excluded.school WHERE excluded.best > dsum.best OR excluded.school <> dsum.school').bind(day, k, dh, d.school, Math.min(best, DSUM_CAP)),
+          this.db.prepare('DELETE FROM dsum WHERE rowid IN (SELECT rowid FROM dsum WHERE day < ? LIMIT 50)').bind(day),   // gb-scan-ok: PK 앞머리(day) 범위 · 50줄씩
+          this.db.prepare('DELETE FROM dsch WHERE rowid IN (SELECT rowid FROM dsch WHERE day < ? LIMIT 50)').bind(day),   // gb-scan-ok: 같다
+        ]);
+      }
+      const { results } = await this.db.prepare('SELECT school, name, s, n FROM dsch WHERE day = ? AND k = ? AND s > 0 ORDER BY s DESC LIMIT 5').bind(day, k).all();
+      const my = d?.school ? await this.db.prepare('SELECT s, n FROM dsch WHERE day = ? AND k = ? AND school = ?').bind(day, k, d.school).first() : null;
+      return json({ ok: !why, why, list: (results || []).map((r) => ({ name: r.name, s: r.s | 0, n: r.n | 0, me: r.school === d?.school })), mine: my ? { s: my.s | 0, n: my.n | 0 } : null });
+    }
     if (path === '/select') {
       const s = body.school; if (!s || !isCode(s.code) || !SIDO[s.sido]) return json({ error: 'code' }, 400);
       await this.ensure(dh).run();
@@ -279,6 +308,12 @@ export class Hub {
     if (path === '/pack') {
       const subject = SUBJ.includes(body.subject) ? body.subject : 'math', grade = Math.max(1, Math.min(6, body.grade | 0 || 3));
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+      const auto = body.auto === 1 && (body.subject === 'lad' || body.subject === 'sem' || SUBJ.includes(body.subject)) ? body.subject : '';   // 옛 화면은 auto 를 안 보낸다 → 아래 옛 길 그대로
+      if (auto === 'sem') {
+        const { qs, st, lad } = autoPack(seed, 'sem', body.lad, SEM_Q);
+        const pid = await seal(await this.keyP, { dh, k: 'sem', s: qs.map((q) => q.steps.map((x) => x.a)), at: t, au: auto, st, lad });
+        return json({ pid, sem: true, qs, pass: SEM_PASS, per: T.TIX_PER_PACK, lad: { lv: lad.lv, name: autoName(auto, lad.lv) } });
+      }
       if (body.subject === 'sem') {   // 셈 직접 입력(configureSchool({ quizStyle: 'sem' })) — 조각마다 바로 판정하려고 답이 같이 간다(sempack.js 머리말)
         const qs = makeSemPack(seed, grade);
         const pid = await seal(await this.keyP, { dh, k: 'sem', s: qs.map((q) => q.steps.map((st) => st.a)), at: t });
@@ -286,9 +321,9 @@ export class Hub {
       }
       const avoid = Array.isArray(body.avoid) ? body.avoid.slice(-AVOID_MAX).filter((h) => typeof h === 'string' && /^[0-9a-f]{8}$/.test(h)) : null;   // 기기가 최근 본 문항 지문(quiz.js qHash)
       const isRot = subject === 'rot', nQ = isRot ? ROT_PACK.q : T.PACK_Q, nPass = isRot ? ROT_PACK.pass : T.TICKET_PASS_Q;
-      const qs = makeQuestions(seed, { subject, grade, count: nQ, avoid });
-      const pid = await seal(await this.keyP, { dh, a: qs.map((q) => q.answer), n: nPass, at: t });   // n = 통과 문항 수(묶음에 봉인 — 과목마다 다르다)
-      return json({ pid, qs: qs.map((q) => (q.kind ? { text: q.text, choices: q.choices, kind: q.kind, shape: q.shape } : { text: q.text, choices: q.choices })), pass: nPass, q: nQ, per: T.TIX_PER_PACK });
+      const A = auto ? autoPack(seed, auto, body.lad, nQ, avoid) : null, qs = A ? A.qs : makeQuestions(seed, { subject, grade, count: nQ, avoid });
+      const pid = await seal(await this.keyP, { dh, a: qs.map((q) => q.answer), n: nPass, at: t, ...(A ? { au: auto, st: A.st, lad: A.lad } : {}) });   // n = 통과 문항 수(묶음에 봉인 — 과목마다 다르다)
+      return json({ pid, qs: qs.map((q) => (q.kind ? { text: q.text, choices: q.choices, kind: q.kind, shape: q.shape } : { text: q.text, choices: q.choices })), pass: nPass, q: nQ, per: T.TIX_PER_PACK, ...(A ? { lad: { lv: A.lad.lv, name: autoName(auto, A.lad.lv) } } : {}) });
     }
     if (path === '/grade') {
       // 🔴 pid 는 정규 형식만 — unseal 이 base64url 밖 문자를 버리므로 원문을 키로 쓰면 pid+'!' 로 같은 묶음을 다시 채점할 수 있다(스쿨 스타즈 교차검증)
@@ -306,7 +341,8 @@ export class Hub {
       try {
         await this.db.batch([this.ensure(dh), this.db.prepare('INSERT INTO used (pk, dh, c, t, at) VALUES (?, ?, ?, ?, ?)').bind(await tokenKey(pid), dh, correct, ticket, t)]);
       } catch (e) { if (dup(e)) return json({ error: 'pack' }, 410); throw e; }
-      return json({ correct, total: right.length, right, answers: P.a, ticket, tix: await this.tix(dh), pass: passN });
+      const next = P.au ? autoGrade(P.au, P.lad, P.st, right, t - P.at, isSem ? P.s.flat().length : P.a.length) : null;   // 다음 자리 — 기기가 저장한다
+      return json({ correct, total: right.length, right, answers: P.a, ticket, tix: await this.tix(dh), pass: passN, ...(next ? { lad: next.lad, step: { name: next.name, move: next.move } } : {}) });
     }
     return json({ error: 'not found' }, 404);
   }

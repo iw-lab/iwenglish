@@ -62,6 +62,7 @@ button.gb-tier-pill[data-gb="tier"][data-fold="name"] > b > span { display: none
 @keyframes gb-tb-in { 0% { scale: 0.3; opacity: 0; rotate: -12deg; } 16% { scale: 1.1; opacity: 1; rotate: 4deg; } 26% { scale: 1; rotate: 0deg; } 82% { opacity: 1; } 100% { opacity: 0; scale: 1.05; } }
 @media (prefers-reduced-motion: reduce) { .gb-tier-badge .gb-tb, .gb-tier-reveal { animation: none; } }
 .gb-rank button.gb-tier-pill[data-gb="tier"] em, .gb-tier-hud em { font-style: normal; font-weight: 900; color: var(--gb-gold, #ffd166); margin-left: 3px; }
+.gb-tier-hud em { color: #ffd166; }
 .gb-tier-nat { margin: -2px 0 8px; font-size: 15px; } .gb-tier-nat b { color: var(--gb-gold, #ffd166); font-size: 18px; } .gb-tier-nat small { color: var(--gb-dim); font-size: 12.5px; }
 /* 🏅 게임 중 티어·전국 순위(1.40) — 누름을 막지 않고(pointer-events none) 작게 · 귀퉁이는 스크립트가 빈 곳을 고른다 */
 .gb-tier-hud { position: fixed; z-index: 950; pointer-events: none; display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px 0 3px; border-radius: 999px; background: rgba(8, 12, 28, 0.74); border: 1.5px solid var(--tier); color: #fff; font: 800 12px/1 var(--gb-font, system-ui, sans-serif); white-space: nowrap; }
@@ -292,7 +293,7 @@ function watchHead(b) {
  *   자리: configureTier({hud}) 가 있으면 거기, 없으면 왼아래→오른아래→왼위→오른위 중 단추·글자가 없는 곳(2초마다 다시 본다 — 게임 화면이 바뀐다) */
 let hud = null, hudTimer = 0;
 const SPOTS = ['bl', 'br', 'tl', 'tr'];
-const HIT = 'button, a[href], input, textarea, select, label, [role="button"], [contenteditable=""], [contenteditable="true"], img, svg, video';
+const HIT = 'button, a[href], input, textarea, select, label, [role="button"], [contenteditable=""], [contenteditable="true"], img, svg, video, meter, progress, [role="meter"], [role="progressbar"], [data-gb-keep]';
 function pillSeen() {
   for (const b of pillEls) {
     if (!b.isConnected) continue;
@@ -304,32 +305,44 @@ function pillSeen() {
 }
 /** 표 자리 밑에 단추·글자·그림이 있나(캔버스·빈 판은 괜찮다) */
 /* 재는 동안만 모든 요소를 누를 수 있게 — 게임 HUD 층은 흔히 pointer-events:none 이라 elementFromPoint 가 그 글자를 건너뛰고 캔버스를 돌려줬다(2026-12-14 TR-11c 영단어 사냥 «브론즈 IV»가 금화 «40»을 덮음) */
+/* 1.43.1: <style> 요소는 엄격한 CSP(style-src 'self')가 막는다 — 배포본마다 콘솔 오류 + 누름이 안 켜져 이 고침이 통째로 꺼졌다(2026-12-14 도깨비 서킷 · tests/tier-csp) → 만든 시트(adoptedStyleSheets · CSSOM 은 CSP 가 안 막는다) */
+const PE_CSS = 'body *:not(.gb-tier-hud):not(.gb-tier-hud *) { pointer-events: auto !important; }';
 let peSheet = null;
 function hitAll(on) {
-  if (!peSheet) { peSheet = document.createElement('style'); peSheet.textContent = 'body *:not(.gb-tier-hud):not(.gb-tier-hud *) { pointer-events: auto !important; }'; }
-  if (on) document.head.appendChild(peSheet); else peSheet.remove();
+  try {
+    if ('adoptedStyleSheets' in Document.prototype && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
+      if (!peSheet) { peSheet = new CSSStyleSheet(); peSheet.replaceSync(PE_CSS); }
+      const a = document.adoptedStyleSheets.filter((x) => x !== peSheet); document.adoptedStyleSheets = on ? [...a, peSheet] : a;
+    } else {   // 옛 사파리(16.3↓) — 시트를 못 만들면 <style>(CSP 없는 곳에서만 먹는다)
+      if (!peSheet) { peSheet = document.createElement('style'); peSheet.textContent = PE_CSS; }
+      if (on) document.head.appendChild(peSheet); else peSheet.remove();
+    }
+  } catch { /* 못 켜도 재기는 한다(누름 없는 글자만 못 본다) */ }
 }
 function spotBusy(el) {
   const r = el.getBoundingClientRect(); if (!r.width) return false;
-  const P = 4;   // 4px 넓혀 귀퉁이까지 잰다 — 가운데 다섯 점만 보면 단추 모서리에 몇 px 걸친 자리를 «비었다»고 했다(2026-12-12 TR-11b)
-  hitAll(true);
-  try {
-    for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9], [0, 0], [1, 0], [0, 1], [1, 1]]) {
-      const x = r.left - P + (r.width + 2 * P) * fx, y = r.top - P + (r.height + 2 * P) * fy; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
-      /* 맨 위 하나만 보지 않고 그 자리 층 전부 — 판 전체를 덮는 빈 층(말풍선 층·어둠막)이 맨 위면 그 아래 글자를 못 봤다 */
-      for (const t of document.elementsFromPoint(x, y)) {
-        if (t === document.body || t === document.documentElement || t.tagName === 'CANVAS' || t === el || el.contains(t)) continue;
-        if (t.closest(HIT)) return true;
-        for (const n of t.childNodes) if (n.nodeType === 3 && n.textContent.trim()) return true;
-        /* 글자 칸(금화 «img + 40» 같은 작은 상자) — 잰 점이 글자 사이 빈틈에 떨어져도 찬 자리 · 판 전체 층(#hud inset 0)은 화면 ¼ 넘어 빼고 */
-        const q = t.getBoundingClientRect(); if (q.width * q.height < innerWidth * innerHeight * 0.25 && t.textContent.trim()) return true;
-      }
+  const P = 4;   // (부르는 쪽 placeHud 가 hitAll 을 켜 둔다)  4px 넓혀 귀퉁이까지 잰다 — 가운데 다섯 점만 보면 단추 모서리에 몇 px 걸친 자리를 «비었다»고 했다(2026-12-12 TR-11b)
+  for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9], [0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const x = r.left - P + (r.width + 2 * P) * fx, y = r.top - P + (r.height + 2 * P) * fy; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
+    /* 맨 위 하나만 보지 않고 그 자리 층 전부 — 판 전체를 덮는 빈 층(말풍선 층·어둠막)이 맨 위면 그 아래 글자를 못 봤다 */
+    for (const t of document.elementsFromPoint(x, y)) {
+      if (t === document.body || t === document.documentElement || t.tagName === 'CANVAS' || t === el || el.contains(t)) continue;
+      if (t.closest(HIT)) return true;
+      for (const n of t.childNodes) if (n.nodeType === 3 && n.textContent.trim()) return true;
+      /* 글자 칸(금화 «img + 40» 같은 작은 상자) — 잰 점이 글자 사이 빈틈에 떨어져도 찬 자리 · 판 전체 층(#hud inset 0)은 화면 ¼ 넘어 빼고 */
+      const q = t.getBoundingClientRect(); if (q.width * q.height < innerWidth * innerHeight * 0.25 && t.textContent.trim()) return true;
     }
-    return false;
-  } finally { hitAll(false); }
+  }
+  return false;
 }
+/* 🔴 «모든 요소 누를 수 있게»는 한 번 켜서 자리를 다 보고 한 번 끈다 — 자리마다 켰다 끄면 그때마다 화면 전체 모양을 다시 셈한다
+ *   (2026-12-22 타자왕국·셈왕국 «렉 걸린다»: 웨일북급에서 판 시작·돌아가기마다 1~2초 굳음) 🔒 타자왕국·셈왕국 tools/school-laptop.mjs «판 시작» */
 function placeHud() {
   if (SPOTS.includes(opt.hud)) { hud.dataset.spot = opt.hud; return; }
+  hitAll(true);
+  try { pickSpot(); } finally { hitAll(false); }
+}
+function pickSpot() {
   const cur = hud.dataset.spot; if (cur && !spotBusy(hud)) return;
   hud.style.setProperty('--gb-hud-lift', '0px');
   for (const s of SPOTS) { hud.dataset.spot = s; if (!spotBusy(hud)) return; }
@@ -338,7 +351,7 @@ function placeHud() {
     hud.style.setProperty('--gb-hud-lift', `${lift}px`);
     for (const s of SPOTS) { hud.dataset.spot = s; if (!spotBusy(hud)) return; }
   }
-  hud.style.setProperty('--gb-hud-lift', '0px'); hud.dataset.spot = 'bl';   // 그래도 없으면 왼아래(누름은 안 막는다)
+  hud.style.setProperty('--gb-hud-lift', '0px'); hud.dataset.spot = 'bl'; hud.hidden = true;   // 1.47.3 그래도 없으면 숨는다 — 왼아래로 물러나 보기 글자를 계속 덮었다(2026-12-25 글빛 정령단 세로 폰 대결 «4번 보기») · 2초 뒤 빈 곳이 생기면 다시 뜬다
 }
 function paintHud() {
   if (!hud) return;

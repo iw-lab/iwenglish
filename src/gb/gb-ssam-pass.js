@@ -60,7 +60,7 @@ export function showRoomLock(what = '친구랑 방 만들어 하기') {
   const sub = mk('div', 'opacity:.85;margin-bottom:14px;text-align:left;font-size:15px');
   const li = (txt) => { const r = mk('div', 'display:flex;gap:8px;margin:6px 0'); r.append(mk('span', 'flex:none;width:20px;height:20px;border-radius:50%;background:#efeafd;color:#6c5ce7;font:800 12px/20px system-ui,sans-serif;text-align:center', String(sub.childElementCount + 1)), mk('span', '', txt)); sub.append(r); };
   li('친구랑 같이 하는 방은 선행쌤을 한 번 거쳐 온 기기에서 열려요.');
-  li('아래 단추를 누르면 선행쌤에 잠깐 들렀다가 이 게임으로 바로 돌아와요.');
+  li('«선행쌤 들렀다 오기»를 누르면 선행쌤에 잠깐 들렀다가 이 게임으로 바로 돌아와요.');
   li('기기마다 한 번만 하면 돼요. 그다음부터는 어디서 들어와도 계속 열려요.');
   const door = mk('a', 'display:block;background:linear-gradient(90deg,#5b4bd6,#047857);color:#fff;text-decoration:none;font-weight:800;padding:13px;border-radius:12px', '선행쌤 들렀다 오기');
   door.dataset.gb = 'ssam-door';
@@ -68,7 +68,7 @@ export function showRoomLock(what = '친구랑 방 만들어 하기') {
   door.href = ssamDoorUrl();
   const solo = mk('div', 'margin-top:10px;font-size:13px;opacity:.75', '혼자 하기는 지금 그대로 할 수 있어요.');
   const tip = mk('div', 'margin-top:8px;font-size:12.5px;line-height:1.45;background:#f4f6fb;border-radius:10px;padding:8px 10px;color:#3a4366', '선생님께: 아이들에게 선행쌤(sunhaengssam.web.app)의 게임 링크로 나눠 주면 처음부터 열려 있어요.');
-  const x = mk('button', 'margin-top:10px;background:none;border:0;color:#556;font:inherit;padding:8px;cursor:pointer', '혼자 하기로 돌아가기');
+  const x = mk('button', 'margin-top:10px;background:none;border:0;color:#556;font:inherit;padding:8px;min-height:44px;cursor:pointer', '혼자 하기로 돌아가기');
   x.type = 'button';
   x.dataset.x = '';
   // 자물쇠 = SVG(이모지는 기기마다 모양이 달라 check-no-emoji 가 막는다 — 2026-11-03 도깨비 서킷 설치 때 키트 자신이 걸렸다)
@@ -77,9 +77,16 @@ export function showRoomLock(what = '친구랑 방 만들어 하기') {
   for (const [tag, at] of [['rect', { x: 5, y: 10, width: 14, height: 11, rx: 2.5, fill: '#6c5ce7' }], ['path', { d: 'M8 10V7a4 4 0 0 1 8 0v3', fill: 'none', stroke: '#6c5ce7', 'stroke-width': 2.4, 'stroke-linecap': 'round' }], ['circle', { cx: 12, cy: 15.5, r: 1.8, fill: '#fff' }]]) {
     const e = d.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, String(v)); lock.append(e);
   }
-  card.append(lock, title, sub, door, solo, x, tip);
+  const L = mk('div', 'min-width:0'), R = mk('div', 'min-width:0');
+  L.append(lock, title, sub); R.append(door, solo, x, tip); card.append(L, R);
   wrap.append(card);
-  const close = () => { wrap.remove(); open = null; };
+  // 낮은 가로 폰(높이 480px 이하) = 두 칸으로 나란히 — 한 줄로 쌓으면 끝줄 «선생님께»와 돌아가기 단추가 화면 밖이었다(1.50.1 · 2026-12-28 끝까지 진화 360~412px)
+  const fit = () => { const low = innerHeight <= 480 && innerWidth >= 540;
+    Object.assign(card.style, low ? { display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '14px', alignItems: 'center', maxWidth: '720px', padding: '12px 16px' } : { display: 'block', maxWidth: '360px', padding: '22px 20px' });
+    wrap.style.padding = low ? '8px' : '16px'; sub.style.fontSize = low ? '14px' : '15px'; sub.style.marginBottom = low ? '0' : '14px'; title.style.margin = low ? '2px 0' : '8px 0 4px';
+    lock.setAttribute('width', low ? '28' : '44'); lock.setAttribute('height', low ? '28' : '44'); x.style.marginTop = low ? '2px' : '10px'; tip.style.marginTop = low ? '2px' : '8px'; };
+  fit(); addEventListener('resize', fit);
+  const close = () => { wrap.remove(); open = null; removeEventListener('resize', fit); };
   wrap.querySelector('[data-x]').addEventListener('click', close);
   wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
   d.body.appendChild(wrap);

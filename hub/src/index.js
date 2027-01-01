@@ -13,7 +13,7 @@ const J = (body, status = 200, cacheSec = 0) => new Response(JSON.stringify(body
 /* 직접 연결(1.10.0 · 2026-10-19 타자왕국 «Pages 함수 하루 10만 무료 한도» — 중계를 걷고 게임이 워커를 바로 부른다):
    DIRECT_ORIGINS(쉼표 · «*.도메인» 허용)에 든 출처의 브라우저 요청만 비밀 머리글 없이 받는다. IP 해시는 워커가 직접(IP_SALT · 원문 저장 0) */
 const cors = (res, origin) => { if (!origin) return res; const h = new Headers(res.headers); h.set('access-control-allow-origin', origin); h.set('vary', 'origin'); return new Response(res.body, { status: res.status, headers: h }); };
-const hubOf = (env) => new Hub({ db: env.DB, secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY, minDevices: env.MIN_SCHOOL_DEVICES });
+const hubOf = (env) => new Hub({ db: env.DB, secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY, minDevices: env.MIN_SCHOOL_DEVICES, fund: env.QUIZ_FUND === '1' });
 // 저장소: D1(env.DB) 이 있으면 그대로, 없고 HUB_DO 가 있으면 Durable Object 하나에 맡긴다(같은 Hub 코드 · 같은 스키마·트리거)
 const handle = (env, path, body) => (env.DB || !env.HUB_DO ? hubOf(env).handle(path, body) : env.HUB_DO.get(env.HUB_DO.idFromName(env.HUB_ID || 'hub')).handle(path, body));
 const POSTS = new Set(['/me', '/select', '/pack', '/grade', '/spend', '/refund', '/result', '/play', '/ghost', '/ghosts', '/dsum']);
@@ -53,7 +53,7 @@ export default {
     /* 시험 칸 — 자동 시험 브라우저가 /qa/… 로 부르면 같은 코드·다른 저장칸(이름 뒤 -qa). D1 을 쓰는 허브엔 칸이 없으니 404 */
     if (path.startsWith('/qa/')) { if (env.DB || !env.HUB_DO) return cors(J({ error: 'qa' }, 404), req.headers.get('origin') || ''); env = { ...env, HUB_ID: `${env.HUB_ID || 'hub'}-qa` }; path = path.slice(3); }
     /* IP 하나당 1분 상한(1.11.0 · RL 바인딩이 있을 때만) — 넘으면 저장소에 닿기 전에 429 */
-    if (env.RL) { try { const { success } = await env.RL.limit({ key: req.headers.get('cf-connecting-ip') || 'none' }); if (!success) return cors(J({ error: 'busy' }, 429), req.headers.get('origin') || ''); } catch { /* 상한기 장애 — 막지 않는다 */ } }
+    if (env.RL) { try { const { success } = await env.RL.limit({ key: req.headers.get('cf-connecting-ip') || 'none' }); if (!success) return cors(J({ error: 'busy' }, 429), originOk(req.headers.get('origin') || '', env.DIRECT_ORIGINS) ? req.headers.get('origin') : ''); } catch { /* 상한기 장애 — 막지 않는다 */ } }
     if ((path === '/xfer/put' || path === '/xfer/take') && (env.XFER_ORIGINS || env.XFER === '1')) return xferRoute(req, env, path);   /* 기기 옮김 코드(키트 1.37 · 켠 게임만 — XFER_ORIGINS 또는 XFER=1) */
     const origin = req.headers.get('origin') || '';
     const direct = originOk(origin, env.DIRECT_ORIGINS) && !!env.IP_SALT;
@@ -63,6 +63,12 @@ export default {
     return route(req, env, ctx, url, path, /^[0-9a-f]{16}$/.test(req.headers.get('x-bo-iph') || '') ? req.headers.get('x-bo-iph') : '');
   },
 };
+/** 본문을 max 바이트까지만 읽는다 — 넘으면 null(통째로 메모리에 올리지 않는다) */
+async function readMax(req, max) {
+  if (Number(req.headers.get('content-length') || 0) > max) return null; const rd = req.body?.getReader(); if (!rd) return ''; const parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.byteLength; if (n > max) { rd.cancel().catch(() => {}); return null; } parts.push(value); }
+  const buf = new Uint8Array(n); let o = 0; for (const p of parts) { buf.set(p, o); o += p.byteLength; } return new TextDecoder().decode(buf);
+}
 async function route(req, env, ctx, url, path, iph) {
   {
     if (path === '/school' && req.method === 'GET') {
@@ -83,7 +89,9 @@ async function route(req, env, ctx, url, path, iph) {
     if (req.method !== 'POST' || !POSTS.has(path)) return J({ error: 'not found' }, 404);
     /* 이사 중(FROZEN=1) — 쓰기는 잠깐 쉰다(게임은 «안 닿음»으로 보고 점수 없는 판으로 연다 · 옮긴 뒤 새 허브에서 이어진다) */
     if (env.FROZEN === '1') return J({ error: 'moving' }, 503);
-    let b; try { b = await req.json(); } catch { return J({ error: 'json' }, 400); }
+    /* 직결판은 중계의 8KB 문을 안 지난다 → 여기서도 32KB 까지만 읽는다(부활문제대전 gemini·grok·meta 교차검증) */
+    const raw = await readMax(req, 32768); if (raw === null) return J({ error: 'big' }, 413);
+    let b; try { b = JSON.parse(raw); } catch { return J({ error: 'json' }, 400); }
     if (!b || !isDid(b.did)) return J({ error: 'did' }, 400);
     const body = { ...b, dh: await didHash(b.did), iph };
     if (path === '/select') {   // 학교는 서버가 NEIS 로 다시 확인한 것만 — 클라이언트가 보낸 이름은 쓰지 않는다

@@ -7,7 +7,7 @@ import { xferStore } from '../shared/xfer.js';   // 기기 옮김 코드(키트 
 export class HubDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.hub = new Hub({ db: doD1(ctx.storage), secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY, topCache: true, minDevices: env.MIN_SCHOOL_DEVICES });   // 순위 목록 보관(키트 1.18 — 인스턴스 하나라 결과 신호를 놓치지 않는다)
+    this.hub = new Hub({ db: doD1(ctx.storage), secret: env.QUIZ_KEY, free: env.FREE_PLAY === '1', nocap: env.NO_CAP === '1', switchPerDay: env.SCHOOL_SWITCH_PER_DAY, topCache: true, minDevices: env.MIN_SCHOOL_DEVICES, fund: env.QUIZ_FUND === '1' });   // 순위 목록 보관(키트 1.18 — 인스턴스 하나라 결과 신호를 놓치지 않는다)
   }
   /** 기기 옮김(키트 1.37) — 동기 SQL 만 써서 맡기기·꺼내기가 한 덩어리로 끝난다(DO 는 한 번에 하나 · 사이에 await 없음) */
   async xfer(op, a) {

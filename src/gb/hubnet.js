@@ -38,7 +38,7 @@ function hubDid() {
   return d;
 }
 
-async function hubCall(path, body, method = 'POST') {
+export async function hubCall(path, body, method = 'POST') {
   if (cfg.offline) throw new Error('hub offline');
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), cfg.timeoutMs);
   try {
@@ -64,6 +64,7 @@ function applyMe(j) {
   hubState.online = true; hubState.checkedAt = Date.now();
   if (typeof j.tix === 'number') hubState.tix = j.tix;
   if (typeof j.free === 'boolean') hubState.free = j.free;
+  if (typeof j.fund === 'number') { hubState.fund = j.fund; hubState.day = String(j.day || ''); }   // 학교 창고(1.49) — 오늘 우리 학교가 맞힌 문제
   if ('school' in j) {
     const mine = localSchool();
     if (j.school) { hubState.school = j.school; hubSave({ school: { code: j.school.code, name: j.school.name, sido: j.school.sido || '', region: j.school.region || '' }, schoolName: j.school.name, schoolCode: j.school.code }); }
@@ -99,6 +100,7 @@ export async function topSchools() { return hubCall(`schools?did=${hubDid()}`, n
 export async function newPack(subject, grade, avoid, lad) { return hubCall('pack', { subject, grade, ...(avoid && avoid.length ? { avoid } : {}), ...(lad ? { auto: 1, lad } : {}) }); }
 export async function gradePack(pid, answers) {
   const j = await hubCall('grade', { pid, answers });
+  if (j.fund && typeof j.fund.s === 'number') { if (!j.fund.why) hubState.fund = j.fund.s; hubState.todayPts += j.fund.n | 0; }
   if (typeof j.tix === 'number') { hubState.tix = j.tix; hubEmit(); }
   return j;
 }

@@ -78,6 +78,7 @@ let rankEl = null, rankData = null, rankBusy = false, rankAgain = false;
 export function mountSchoolRank(el) {
   rankEl = el; el.classList.add('gb-rank'); el.dataset.gb = 'school-rank';
   ensureSiteLink(); requestAnimationFrame(ensureSiteLink);   // 화면에 붙이기 전에 불러도 다음 그림·다음 칠하기에서 붙는다(1.14.1 · 축구 실측)
+  rankData ||= lastRank();   // 지난번에 받은 순위를 먼저 — 새 순위가 오면 바뀐다(1.50.5)
   paintRank();
   onHub(() => paintRank());
   refreshSchoolRank();
@@ -86,15 +87,30 @@ export function mountSchoolRank(el) {
 }
 export async function refreshSchoolRank() {
   if (!rankEl) return;
-  tierHomeSeen();
+  tierHomeSeen();   // 게임이 부른 것 = 첫 화면으로 돌아왔다(판 끝)
+  return pullRank();
+}
+/** 순위만 다시 받는다 — 스스로 다시 받기(retryRank)는 판 중에도 울린다. 여기서 tierHomeSeen 을 부르면 하던 판이 «진 판»으로 먼저 가고 이긴 점수가 사라진다(1.52.1 · 2026-12-29 문구 전쟁 실측 · 🔒 tests/tier.test.mjs TR-RETRY) */
+async function pullRank() {
   if (rankBusy) { rankAgain = true; return; }   // 🔴 바쁠 때 버리면 방금 낸 점수가 화면에 안 붙는다(교차검증 grok) — 끝나고 한 번 더
   rankBusy = true;
   try {
     // /me 와 /schools 를 같이 보낸다 — 차례로 기다리면 폰(느린 망·첫 깨움)에서 «불러오는 중»이 두 배로 길었다(2026-11-09 골든 휘슬 «왜 이용 수가 없어? … 아 늦게 떴네»). 순위는 기기 id 만 쓰므로 /me 를 안 기다려도 된다
-    const [, d] = await Promise.all([hubState.online === null ? refreshMe() : null, topSchools()]);
-    rankData = d;
-  } catch { rankData = rankData || { failed: true, today: [], weekly: [] }; }
-  finally { rankBusy = false; paintRank(); if (rankAgain) { rankAgain = false; void refreshSchoolRank(); } }
+    // 순위는 /me 를 기다리지 않고 오는 대로 그린다(/me 는 오면 onHub 가 다시 그린다) · 끊기면 스스로 다시(1.50.4 · 2026-12-28 안드로이드 네이버 앱 «여기서 멈춘다») 🔒 tests/rank-stuck-live.mjs
+    if (hubState.online === null) void refreshMe();
+    rankData = await topSchools(); rankTry = 0; keepRank(rankData);
+  } catch { rankData = rankData || { failed: true, today: [], weekly: [] }; retryRank(); }
+  finally { rankBusy = false; paintRank(); if (rankAgain) { rankAgain = false; void pullRank(); } }
+}
+/** 오늘 받은 순위만 기기에 둔다(위 20곳) — 날이 바뀌면 안 쓴다: 어제 점수를 «오늘»로 보이지 않게 */
+const kstToday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+function lastRank() { const r = hubLoad().rank; return r && r.day === kstToday() && Array.isArray(r.today) && Array.isArray(r.weekly) ? { ...r, old: true } : null; }
+function keepRank(d) { if (d && d.day && Array.isArray(d.today) && Array.isArray(d.weekly)) hubSave({ rank: { day: d.day, today: d.today.slice(0, 20), weekly: d.weekly.slice(0, 20), mine: d.mine || null, stats: d.stats || null } }); }
+/** 못 받은 순위만 2·5·10·20초 뒤 다시 — 네 번이면 그만(허브가 죽은 날 요청이 쌓이지 않게). 받은 순위가 있으면 안 부른다 */
+let rankTry = 0, rankTimer = 0;
+function retryRank() {
+  if (!(rankData.failed || rankData.old) || rankTimer || rankTry >= 4) return;
+  rankTimer = setTimeout(() => { rankTimer = 0; if (rankData && (rankData.failed || rankData.old)) void pullRank(); }, [2000, 5000, 10000, 20000][rankTry++]);
 }
 function paintRank() {
   if (!rankEl) return;
@@ -128,7 +144,7 @@ function paintRank() {
     <div class="gb-rank-head"><b>${gbIcon('trophy')} 학교 순위</b><small>${period}</small>${tierPillHTML()}${free() ? '' : `<span class="gb-tix" title="이용권">${gbIcon('ticket')} ${hubState.online === false ? '–' : hubState.tix}</span>`}</div>
     ${stats}
     <ol class="gb-rank-list">${body}</ol>
-    ${rows.length > 5 ? `<button class="gb-link gb-more" data-gb-act="more">전체 순위 보기 · ${rows.length.toLocaleString('ko-KR')}개 학교</button>` : ''}
+    ${rows.length > 5 && !d.old ? `<button class="gb-link gb-more" data-gb-act="more">전체 순위 보기 · ${rows.length.toLocaleString('ko-KR')}개 학교</button>` : ''}
     <div class="gb-rank-foot">${me}${free() ? '' : `<button class="gb-link" data-gb-act="quiz">${gbIcon('ticket')} 문제 풀고 이용권</button>`}</div>`;
   /* 그릴 것이 그대로면 갈아 끼우지 않는다(1.42.1 · 2026-12-11 타자왕국·셈왕국 «처음 들어갈 때 렉» — 첫 화면 0.6초 안에 같은 카드를 세 번 새로 끼워
      머리줄 맞추기(강제 배치)를 세 번 했다). 게임이 카드를 지웠으면 머리줄 알약이 없으니 다시 그린다 */
@@ -428,7 +444,7 @@ export async function gbGate(go0, { kind = 'play', chain = false } = {}) {
  * 첫 화면의 시작 단추는 그대로 gbGate(go) — 문제는 판 «밖»에서만 푼다.
  */
 async function chainOnce(go, kind) {
-  if (hubState.online === false || !hubState.school || hubState.tix <= 0) { go(null); return; }
+  if (hubState.online === false || !hubState.school || (hubState.tix <= 0 && !free())) { go(null); return; }   // 무료판은 늘 0장이라 free() 를 안 보면 «한 판 더»가 전부 점수 없이 열렸다(1.49.1)
   const ref = newRef(kind);
   const r = await spendTicket(ref, kind);
   if (r.ok || r.why === 'offline') { liveRef = { ref, at: Date.now() }; go(ref); return; }
@@ -531,12 +547,13 @@ export function gbRoomWait({ kind = 'play', onBusy = () => {}, ask = true } = {}
     // 무료판(freePlay·FREE_PLAY — 바둑 같은 보드게임 · 2026-11-14 사용자 «문제 풀기는 없어도 되겠어 바둑과 같은 보드 게임은»): 방에서도 문제 창을 열지 않는다(학교만 고른다)
     /* 🎮 방 길도 혼자 하기 길(gateOnce)과 같은 규칙(1.47 · 2026-12-21 감염술래잡기 실측 «선행쌤 기기 첫 시작 = 학교 창 → 5문제 창이 방 기다림 30초를 덮음» ·
      *  실사용 연 기기 315 → 첫 판 끝 146): 학교는 처음 schoolAfter 판 뒤에, 그날 첫 판은 문제 창 없이(방 화면 그대로 — 판은 점수 없는 연습판). 🔒 tests/free-board.test.mjs RW */
+    // 무료판은 방에서 학교 창도 안 띄운다(1.48.1 · 2026-12-27 사용자 «멀티플레이시 계단이 너무 많진 않은지») — 두 번째로 온 기기마다 학교 창이 대기실을 덮고 «시작» 단추까지 가렸다. 학교는 첫 화면 순위 카드·혼자 하기 길에서 고른다
+    if (free()) return;
     if (!hubState.school && !hubLoad().noSchool) {
       const early = hubLoad().schoolEarly || 0;
       if ((opt.schoolAfter ?? 1) > early) { hubSave({ schoolEarly: early + 1 }); return; }
-      picking = true; openSchool(free() ? () => { picking = false; } : openIt); return;
+      picking = true; openSchool(openIt); return;
     }
-    if (free()) return;
     if (hubState.tix <= 0 && takeDayFree()) { gbNote(`${gbIcon('sparkle')} 오늘 첫 ${opt.playWord}${playWordEun()} 문제 없이! 다음 ${opt.playWord}부터 문제를 풀면 학교 점수가 쌓여요`); return; }
     openIt();
   };
@@ -544,8 +561,8 @@ export function gbRoomWait({ kind = 'play', onBusy = () => {}, ask = true } = {}
   return api;
 }
 /** 판이 끝남(이김·짐 모두). 학교 점수 결과 {added, school} 를 돌려준다(없으면 null) */
-export async function gbFinish(ref, cleared) {
-  tierEnd(!!cleared);   // 이용권 없는 판도 티어는 센다
+export async function gbFinish(ref, cleared, out) {   // out = 승패제 결과 { res, vs }(1.53 · gb-tier.js configureTier({ wl }))
+  tierEnd(!!cleared, out);   // 이용권 없는 판도 티어는 센다
   liveMore = 0; if (!ref) return null;
   if (liveRef && liveRef.ref === ref) { liveRef = null; moreAdd((opt.runsPerTix | 0) - 1); }   // 이용권 판을 끝까지 했다 → 이어 하기 판(같은 판이 두 번 끝나도 한 번 — 1.44.2 교차검증 4계열)
   const j = await reportResult(ref, cleared);
@@ -554,7 +571,8 @@ export async function gbFinish(ref, cleared) {
   return j && j.ok ? j : null;
 }
 /** 판 중간에 나감 — 90초 안이면 이용권 환불, 넘었으면 «끝까지 못 감»(1점)으로 정산 */
-export async function gbLeave(ref) {
+export async function gbLeave(ref, out) {
+  if (out) tierEnd(false, out);   // 승패제 — 이용권을 돌려받는 길로 빠져도 결과는 남는다
   if (!ref) { if (liveMore && Date.now() - liveMore < MORE_BACK_MS) moreAdd(1); liveMore = 0; tierEnd(false); return null; }
   const fresh = liveRef && liveRef.ref === ref && Date.now() - liveRef.at < 85_000;
   if (fresh) {

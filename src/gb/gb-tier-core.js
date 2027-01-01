@@ -7,6 +7,12 @@
  * 점수: 한 판 끝 10 · 이기면 +5 · 그날 첫 판 +20(매일 오는 보상). 하루 상한 = 게임 하나 150 · 전체 400(몰아 하기로 티어를 못 사게).
  */
 export const XP = { play: 10, win: 5, dayFirst: 20, capGame: 150, capDay: 400, minGapSec: 15 };
+/** ⚔️ 승패제(1.53 · 2026-12-30 사용자 «승패로 랭킹 제대로») — 켠 게임만(configureTier({ wl })). 게임 점수(gp)가 이기면 오르고 지면 내려간다(0 아래로는 안 감).
+ *  전체 티어(xp)는 그대로 «한 만큼». 하루 상한을 다 채운 뒤엔 오르지도 내리지도 않는다(상한 뒤에 지면 손해만 보지 않게) */
+export const WL = { man: 30, bot: 15, loss: -10 };
+export const wlRes = (v) => (v === 'win' || v === 'loss' || v === 'draw' ? v : '');
+/** 이 판으로 바뀔 게임 점수 — gp 지금 점수 · capped 오늘 상한 다 참 */
+export const wlGain = ({ res, vs, gp = 0, capped = false }) => (capped || !wlRes(res) || res === 'draw' ? 0 : res === 'win' ? (vs === 'man' ? WL.man : WL.bot) : Math.max(-Math.max(0, gp), WL.loss) || 0);
 
 /** 티어 — 낮은 것부터. 마지막(전설)은 단계 없음 · 나머지는 IV → I(4단계) */
 export const TIERS = [
@@ -33,6 +39,18 @@ export function tierOf(xp) {
 }
 /** 단계까지 같은지(승급 알림용) */
 export const tierKey = (xp) => { const t = tierOf(xp); return `${t.id}:${t.div}`; };
+
+/** 🏅 게임별 티어(1.50 · 2026-12-27 사용자 «각각의 게임에서 자기만의 그 등급을 표시해줘 · 아이들에게는 동기가 되니»)
+ *  점수(gp) = 그 게임에서 받은 판 점수(판 10 · 이김 +5 · 하루 상한 안 · «그날 첫 판» 보상은 빼고). 게임 하나만 하니 문턱은 전체 티어의 1/3 —
+ *  실버 100점(7~10판) · 골드 300 · 플래티넘 667 · 다이아 1334 · 마스터 2334 · 전설 4000. 브론즈 한 단계 = 두세 판 */
+export const GAME_K = 3;
+export function gameTierOf(gp) {
+  const g = Math.max(0, Math.floor(Number(gp) || 0)), t = tierOf(g * GAME_K);
+  return { ...t, xp: g, toNext: Math.ceil(t.toNext / GAME_K) };
+}
+export const gameTierKey = (gp) => tierKey((Math.max(0, Math.floor(Number(gp) || 0))) * GAME_K);
+/** 옛 기록(gp 칸이 생기기 전) → 판·이김으로 환산 */
+export const gpFrom = (plays, wins) => Math.max(0, Math.floor(Number(plays) || 0)) * XP.play + Math.max(0, Math.floor(Number(wins) || 0)) * XP.win;
 
 /** 칭호 — 통계(s)로 정해진다. 위에서부터 «가장 높은 것»이 대표 칭호 */
 export const TITLES = [
